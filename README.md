@@ -1,0 +1,1 @@
+# happysugar-amazon-manager
