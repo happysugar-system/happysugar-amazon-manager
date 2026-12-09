@@ -12,11 +12,11 @@ function render(){const q=$('search').value.trim().toLowerCase();const rows=jobs
 
 async function addSpecs(f,j,prep){
 const form=document.createElement('form');f.append(form);
-const heading=document.createElement('h3');heading.textContent='商品仕様の確認';form.append(heading);
+const heading=document.createElement('h3');heading.textContent='商品仕様の確認（任意）';form.append(heading);const hint=document.createElement('p');hint.className='muted';hint.textContent='不明な項目は空欄のまま送信できます。初期値は候補です。未確認の情報は本番登録前に検証します。';form.append(hint);
 const {data,error}=await db.from('listing_spec_confirmations').select('specs').eq('job_id',j.id).maybeSingle();
 if(error){form.textContent='確認情報取得失敗：'+error.message;return}
 const old=data?.specs||{},info=prep['自社商品情報']||{},controls={};
-function field(key,label,value,options){const l=document.createElement('label');l.textContent=label;const el=document.createElement(options?'select':'input');if(options){for(const [v,t] of options){const o=document.createElement('option');o.value=v;o.textContent=t;el.append(o)}}else{el.type='text';el.maxLength=200}el.style.width='100%';el.required=true;el.value=String(old[key]??value??'');l.append(el);form.append(l);controls[key]=el;return el}
+function field(key,label,value,options){const l=document.createElement('label');l.textContent=label;const el=document.createElement(options?'select':'input');if(options){for(const [v,t] of options){const o=document.createElement('option');o.value=v;o.textContent=t;el.append(o)}}else{el.type='text';el.maxLength=200}el.style.width='100%';el.required=false;el.value=String(old[key]??value??'');l.append(el);form.append(l);controls[key]=el;return el}
 const yesno=[['','選択してください'],['false','いいえ'],['true','はい']];
 field('country_of_origin','生産国（国コード）','CN');
 field('manufacturer','メーカー名',info['ブランド名']||'HAPPY SUGAR');
@@ -29,9 +29,9 @@ field('supplier_declared_dg_hz_regulation','危険物規制','',[['','選択し�
 field('batteries_required','電池使用','',yesno);
 field('is_expiration_dated_product','使用期限のある商品','',yesno);
 field('prep_none_confirmed','納品準備は該当なし','',yesno);
-const check=document.createElement('input');check.type='checkbox';check.required=true;check.style.width='auto';const l=document.createElement('label');l.append(check,document.createTextNode(' 商品仕様・画像・予定価格を確認しました'));form.append(l);
-const b=document.createElement('button');b.type='submit';b.textContent='確認情報を保存';form.append(b);const result=document.createElement('p');result.setAttribute('role','status');form.append(result);
-form.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{const specs=Object.fromEntries(Object.entries(controls).map(([k,el])=>[k,el.value.trim()]));if(Object.values(specs).some(v=>!v)){result.textContent='未入力項目があります。';return}specs.confirmed_price=prep['登録予定価格'];specs.preparation_checked_at=j.checkpoint.preparation_checked_at;const {error}=await db.from('listing_spec_confirmations').upsert({job_id:j.id,specs},{onConflict:'job_id'});result.textContent=error?'保存失敗：'+error.message:'保存しました。Amazonには未送信です。'}finally{b.disabled=false}};
+const check=document.createElement('input');check.type='checkbox';check.required=false;check.style.width='auto';const l=document.createElement('label');l.append(check,document.createTextNode(' 商品仕様・画像・予定価格を確認しました（任意）'));form.append(l);
+const b=document.createElement('button');b.type='submit';b.textContent='分かる情報だけ送信';form.append(b);const result=document.createElement('p');result.setAttribute('role','status');form.append(result);
+form.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{const specs=Object.fromEntries(Object.entries(controls).map(([k,el])=>[k,el.value.trim()]));for(const k of Object.keys(specs)){if(!specs[k])delete specs[k]}specs.staff_reviewed=check.checked;specs.partial_submission=true;specs.confirmed_price=prep['登録予定価格'];specs.preparation_checked_at=j.checkpoint.preparation_checked_at;const {error}=await db.from('listing_spec_confirmations').upsert({job_id:j.id,specs},{onConflict:'job_id'});result.textContent=error?'保存失敗：'+error.message:'受付しました。不明項目は後続処理で確認します。Amazonには未送信です。'}finally{b.disabled=false}};
 }
 
 async function load(){const g=++generation;msg();jobs=[];render();const {data,error}=await db.from('listing_jobs').select('id,account_code,our_sku,amazon_sku,jan,title,status,asin,fnsku,aplus_status,last_error,checkpoint').order('created_at',{ascending:false}).limit(500);if(g!==generation)return;if(error){msg('商品取得失敗：'+error.message);return}const req=await db.from('listing_preparation_requests').select('job_id');if(g!==generation)return;if(req.error){msg('依頼状況取得失敗：'+req.error.message);return}requests=new Set((req.data||[]).map(x=>x.job_id));jobs=data||[];render();if(jobs.length===500)msg('最新500件を表示しています。')}
