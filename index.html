@@ -42,8 +42,9 @@ field('batteries_required','電池使用','',yesno);
 field('is_expiration_dated_product','使用期限のある商品','',yesno);
 field('prep_none_confirmed','納品準備は該当なし','',yesno);
 }if(!prep['Node仕様確認']&&prep['梱包重量不足']!==undefined){const other=[...missing].filter(k=>!['item_length_width_height','item_depth_width_height'].includes(k));if(other.length){const note=document.createElement('p');note.textContent='その他の不足属性（自動反映未対応・管理者確認）：'+other.join('、');form.append(note);}}if(prep['Node仕様確認']){
-const inputs={material:'素材',department:'部門',included_components:'付属品',directions:'使用方法',specific_uses_for_product:'用途',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリー素材区分',size:'サイズ',color:'色',connector_type:'コネクターの種類',is_assembly_required:'組立が必要',is_electric:'電気を使用',contains_liquid_contents:'液体を含む'};
-for(const [k,label] of Object.entries(inputs))if(missing.has(k))field(k,label,'',/^(is_|contains_)/.test(k)?yesno:undefined);
+const inputs={material:'素材',department:'部門',included_components:'付属品',directions:'使用方法',specific_uses_for_product:'用途',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリー素材区分',size:'サイズ',color:'色',connector_type:'コネクターの種類',is_assembly_required:'組立が必要',is_electric:'電気を使用',contains_liquid_contents:'液体を含む',batteries_required:'電池が必要'};
+for(const [k,label] of Object.entries(inputs))if(missing.has(k))field(k,label,'',/^(is_|contains_|batteries_)/.test(k)?yesno:undefined);
+if(missing.has('number_of_boxes')){const el=field('number_of_boxes','梱包箱数（実数）','');el.type='number';el.min='1';el.step='1';}
 if(missing.has('item_weight')){const el=field('item_weight_g','商品重量（g・自社実測）','');el.type='number';el.min='0.01';el.step='any';}
 const names=[...missing];for(const [axis,label] of [['length','長さ'],['width','幅'],['height','高さ'],['depth','奥行'],['thickness','厚み']])if(names.some(k=>/^item_(length|depth|width|height|dimensions)/.test(k)&&k.split('_').includes(axis))){
 const el=field(axis+'_cm',label+'（cm・実測）','');el.type='number';el.min='0.01';el.step='any';}
