@@ -12,11 +12,11 @@ function render(){const q=$('search').value.trim().toLowerCase();const rows=jobs
 
 function addRegistration(f,j){
 const p=j.checkpoint?.registration_proposal;
-if(!isAdmin||j.account_code!=='HAPPYSUGAR'||j.our_sku!=='HS-GEN-2609-251'||j.status!=='draft'||j.asin||!p?.preview_submission_id||p.confirmed!==false)return;
+if(!isAdmin||p?.node!==true||j.status!=='draft'||j.asin||!p?.preview_submission_id||p.confirmed!==false)return;
 const h=document.createElement('h3');h.textContent='本番登録準備完了';f.append(h);
-const n=document.createElement('p');n.textContent='Amazonプレビュー合格 / 登録価格 '+p.price+'円。現在は登録依頼の受付のみです。';f.append(n);
+const n=document.createElement('p');n.textContent='Amazonプレビュー合格 / 登録価格 '+p.price+'円。登録依頼後、定期実行でAmazonへ送信します。';f.append(n);
 const b=document.createElement('button');b.textContent=registrationRequests.has(j.id)?'本番登録依頼済み':'Amazon商品登録・A+登録を依頼';b.disabled=registrationRequests.has(j.id);f.append(b);
-b.onclick=async()=>{if(!confirm('販売価格 '+p.price+'円で本番登録を依頼しますか？'))return;b.disabled=true;try{const {error}=await db.from('listing_registration_requests').insert({job_id:j.id,validated_at:p.validated_at,price:p.price});if(error){n.textContent='依頼失敗：'+error.message;b.disabled=false;return}registrationRequests.add(j.id);b.textContent='本番登録依頼済み';n.textContent='受付完了。Amazonへの送信はまだ行われていません。';render()}catch(e){n.textContent=String(e);b.disabled=false}};
+b.onclick=async()=>{if(!confirm('販売価格 '+p.price+'円で本番登録を依頼しますか？'))return;b.disabled=true;try{const {error}=await db.from('listing_registration_requests').insert({job_id:j.id,validated_at:p.validated_at,price:p.price});if(error){n.textContent='依頼失敗：'+error.message;b.disabled=false;return}registrationRequests.add(j.id);b.textContent='本番登録依頼済み';n.textContent='受付完了。定期実行後に更新して進捗を確認できます。';render()}catch(e){n.textContent=String(e);b.disabled=false}};
 }
 async function addSpecs(f,j,prep){
 const form=document.createElement('form');f.append(form);
