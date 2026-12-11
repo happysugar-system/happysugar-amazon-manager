@@ -272,6 +272,7 @@ function showSpecs(f,j,prep){
    const note=node('p', saved ? (waiting ? '商品仕様を送信済みです。チェック結果はこの画面に自動反映されます。' : '商品仕様を送信済みです。上の進捗と登録準備結果を確認してください。') : '自動チェックが進行中です。','receipt');
    box.append(note);
    if(waiting)return;
+   if((prep['基本必須属性不足']||[]).length||prep['梱包重量不足']===true){const warning=node('p','不足項目が残っています。下の「入力済みの商品仕様を確認・修正」から不足情報を入力してください。同じ内容で再チェックしても解消しない場合があります。');warning.style.color='#a33b12';box.append(warning);}
    const retry=node('button','自動チェックを再実行');retry.type='button';retry.style.display='block';retry.style.margin='12px 0';
    retry.onclick=async()=>{retry.disabled=true;const user=activeUserId;try{
      const {data,error}=await db.from('listing_spec_confirmations').select('specs').eq('job_id',j.id).single();
@@ -358,13 +359,13 @@ b.onclick=async()=>{if(!confirm(aplus?'既存ASINのA+登録を承認します�
 }
 async function addSpecs(f,j,prep){
 const form=document.createElement('form');f.append(form);
-const heading=document.createElement('h3');heading.textContent='商品仕様の確認（任意）';form.append(heading);const hint=document.createElement('p');hint.className='muted';hint.textContent='不明な項目は空欄のまま送信できます。初期値は候補です。未確認の情報は本番登録前に検証します。';form.append(hint);
+const heading=document.createElement('h3');heading.textContent=prep['不足確認専用']===true?'商品仕様の確認（入力が必要）':'商品仕様の確認';form.append(heading);const hint=document.createElement('p');hint.className='muted';hint.textContent=prep['不足確認専用']===true?'Amazonのチェックで不足と判定された項目です。登録を進めるには不足情報を入力してください。同じ内容で再チェックしても解消しない場合があります。不明な値は推測せず確認してください。':'分かる情報を入力してください。初期値は候補です。未入力の項目はAmazon登録前チェックで判定します。';form.append(hint);
 const {data,error}=await db.from('listing_spec_confirmations').select('specs').eq('job_id',j.id).maybeSingle();
 if(error){form.textContent='確認情報取得失敗：'+error.message;return}
 const old=data?.specs||{},info=prep['自社商品情報']||{},controls={};
 const autoSpec=new Set(['number_of_boxes','batteries_required']);const missing=new Set((prep['基本必須属性不足']||[]).filter(key=>!autoSpec.has(key)));const focused=prep['不足確認専用']===true;const noFields=!missing.size&&prep['梱包重量不足']!==true;
 {const ref=document.createElement('p');ref.className='muted';const dim=prep['参考商品寸法'];const pilot=j.our_sku==='AK-GEN-2608-819'&&j.account_code==='Akaaka';ref.textContent=[dim?'登録元の参考寸法：'+dim+'（方向を確認）':pilot?'商品説明の参考寸法：約30×12cm':'',pilot?'競合梱包重量：550g（自社実測値ではありません）':'','参考値は自動入力しません。'].filter(Boolean).join('\n');ref.style.whiteSpace='pre-wrap';form.append(ref);}
-function field(key,label,value,options){const l=document.createElement('label');l.textContent=label;const el=document.createElement(options?'select':'input');if(options){for(const [v,t] of options){const o=document.createElement('option');o.value=v;o.textContent=t;el.append(o)}}else{el.type='text';el.maxLength=200}el.style.width='100%';el.required=false;el.value=String(old[key]??value??'');l.append(el);form.append(l);controls[key]=el;return el}
+function field(key,label,value,options){const l=document.createElement('label');const needed=missing.has(key)||(key==='package_weight_g'&&prep['梱包重量不足']===true)||(/^(length|width|height|depth|thickness)_cm$/.test(key)&&[...missing].some(k=>/^item_(length|depth|width|height|dimensions)/.test(k)&&k.split('_').includes(key.replace('_cm',''))))||(key==='item_weight_g'&&missing.has('item_weight'));l.textContent=label+(needed?'（不足・入力が必要）':'');const el=document.createElement(options?'select':'input');if(options){for(const [v,t] of options){const o=document.createElement('option');o.value=v;o.textContent=t;el.append(o)}}else{el.type='text';el.maxLength=200}el.style.width='100%';el.required=false;el.value=String(old[key]??value??'');l.append(el);form.append(l);controls[key]=el;return el}
 const yesno=[['','選択してください'],['false','いいえ'],['true','はい']];
 if(!noFields){
 if(!focused&&prep['梱包重量不足']===undefined){field('country_of_origin','生産国（国コード）','CN');
