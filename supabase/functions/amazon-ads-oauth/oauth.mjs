@@ -90,7 +90,7 @@ async function database(ctx, path, { method = "GET", body, prefer } = {}) {
   });
   if (response.status === 409) throw new HttpError(409, "この広告プロファイルは別の店舗に紐づいています。");
   if (!response.ok) throw new HttpError(502, "Supabaseの処理に失敗しました。");
-  return response.status === 204 ? null : response.json();
+  return response.status === 204 || prefer === "return=minimal" ? null : response.json();
 }
 
 function query(table, params) {
