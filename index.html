@@ -109,8 +109,8 @@ function isCheckQueued(j) {
   const queuedAt = specQueued.get(j.id);
   if (queuedAt && started >= queuedAt) specQueued.delete(j.id);
   if (queuedAt && started < queuedAt && Date.now() - queuedAt < 15 * 60 * 1000) return true;
-  return (Date.parse(receipt?.created_at) || 0) > started ||
-    (receipt && !progress?.phase && !cp.listing_attempted);
+  const received = Date.parse(receipt?.created_at) || 0;
+  return received > started && Date.now() - received < 15 * 60 * 1000 && !cp.listing_attempted;
 }
 function jobView(j) {
   const progress = registrationView(j);
@@ -272,8 +272,19 @@ function showSpecs(f,j,prep){
    const note=node('p', saved ? (waiting ? '商品仕様を送信済みです。チェック結果はこの画面に自動反映されます。' : '商品仕様を送信済みです。上の進捗と登録準備結果を確認してください。') : '自動チェックが進行中です。','receipt');
    box.append(note);
    if(waiting)return;
-   const edit=node('details');edit.append(node('summary','送信した仕様を確認・修正'));
-   box.append(edit);addSpecs(edit,j,prep);return;
+   const retry=node('button','自動チェックを再実行');retry.type='button';retry.style.display='block';retry.style.margin='12px 0';
+   retry.onclick=async()=>{retry.disabled=true;const user=activeUserId;try{
+     const {data,error}=await db.from('listing_spec_confirmations').select('specs').eq('job_id',j.id).single();
+     if(error){msg('仕様取得失敗：'+error.message);return;}
+     const specs={...data.specs,partial_submission:true,preparation_checked_at:j.checkpoint.preparation_checked_at};
+     const saved=await db.from('listing_spec_confirmations').update({specs}).eq('job_id',j.id).select('job_id').single();
+     if(saved.error){msg('再チェック依頼失敗：'+saved.error.message);return;}
+     if(activeUserId!==user)return;
+     specQueued.set(j.id,Date.now());specReceipts.set(j.id,{created_at:new Date().toISOString()});
+     if(detailJobId===j.id)openDetail(j);render();
+   }finally{retry.disabled=false}};
+   const edit=node('details');const summary=node('summary','入力済みの商品仕様を確認・修正');summary.style.cursor='pointer';summary.style.padding='12px';summary.style.border='1px solid #cbd5e1';summary.style.borderRadius='6px';edit.append(summary);
+   box.append(retry,edit);addSpecs(edit,j,prep);return;
  }
  addSpecs(box,j,prep);
 }
