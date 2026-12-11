@@ -1,7 +1,59 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HAPPYSUGAR WORK</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#202938;font:15px system-ui,sans-serif}header{background:#fff;border-bottom:1px solid #ddd;padding:18px 5%;display:flex;justify-content:space-between;align-items:center}main{max-width:1100px;margin:24px auto;padding:0 16px}section,article{background:white;border:1px solid #e0e4e9;border-radius:12px;padding:20px;margin-bottom:16px}h1{font-size:22px;margin:0}h2{font-size:19px}input,select,button{font:inherit;padding:12px;border:1px solid #ccd2da;border-radius:8px}button{background:#176b52;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}label{display:block;margin:12px 0}input{width:100%}.filters{display:flex;gap:10px;flex-wrap:wrap}.filters input{flex:1;min-width:180px}.muted{color:#657183;font-size:13px}.item{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid #eee;padding:16px 0}.item strong{overflow-wrap:anywhere}.item button{background:white;color:#176b52}.error{color:#b42318;white-space:pre-wrap}dialog{max-height:90vh;overflow:auto;width:min(620px,94vw);border:1px solid #ddd;border-radius:12px;padding:24px}dialog p{overflow-wrap:anywhere;white-space:pre-wrap} [hidden]{display:none!important}@media(max-width:600px){header{padding:14px}main{margin:14px auto}section{padding:14px}.item{align-items:flex-start}.filters select{flex:1}h1{font-size:18px}}
-</style></head><body><header><h1>HAPPYSUGAR WORK</h1><button id="logout" hidden>ログアウト</button></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form></section><section id="app" hidden><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p><p class="muted">登録準備と本番登録依頼を受け付けます。管理者が承認した商品がAmazon本番登録に進みます。進捗は自動更新されます。</p><div class="filters"><select id="store"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select><select id="status"><option value="">全状況</option><option value="draft">未登録</option><option value="ready">登録待ち</option><option value="processing">処理中</option><option value="needs_review">要確認</option><option value="aplus_pending">A+審査中</option><option value="completed">完了</option></select><input id="search" placeholder="商品名・SKU・ASIN"><button id="refresh">更新</button></div><p id="count"></p><div id="items"></div></section><p id="message" role="status" class="error"></p></main><dialog id="detail"><h2>商品詳細</h2><div id="fields"></div><form method="dialog"><button>閉じる</button></form></dialog><script type="module">
+
+body{background:#edf3f1;color:#17322c}
+header{border-color:#d5e3dd}
+main{max-width:1120px}
+#app{background:transparent;border:0;padding:0}
+.dashboard{background:#fff;border-color:#d5e3dd;padding:clamp(16px,3vw,30px)}
+.dashboard h2{font-size:clamp(21px,4vw,30px);margin:0}
+.dashboard h3{font-size:15px;margin:22px 0 8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px}
+.filter-card{background:#f7fbfa;color:#17322c;text-align:left;min-height:64px;padding:10px 12px;border-color:#cbdad5}
+.filter-card strong{display:block;font-size:20px}
+.filter-card[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #116eac;outline-offset:2px}
+.filters{margin-top:16px}
+.filters select,.filters input{background:#fff}
+#items{display:grid;gap:10px}
+.item{margin:0;background:#fff;border:1px solid #d5e3dd;border-radius:12px;padding:16px;gap:16px}
+.item-copy{flex:1;min-width:0}
+.item h3{margin:8px 0 4px;font-size:17px;overflow-wrap:anywhere}
+.item p{margin:4px 0;overflow-wrap:anywhere}
+.item .current{font-weight:700;margin-top:8px}
+.item .sku{font-size:13px;color:#51635c}
+.item .separate-status{color:#384a74;font-size:13px}
+.item button{background:#176b52;color:#fff;max-width:100%}
+.badges{display:flex;flex-wrap:wrap;gap:6px}
+.store-badge,.state-badge{display:inline-block;border-radius:6px;padding:4px 8px;font-size:12px;font-weight:700;background:#edf3f1}
+.attention{background:#fff1d6;color:#744204}.waiting{background:#e9f0ff;color:#244c82}
+.completed{background:#dff4e6;color:#20563e}.draft{background:#eff2f4;color:#374c59}
+.sugar{background:#fce5ec;color:#792749}.aka{background:#fce8db;color:#7b3919}.sunny{background:#e5efe0;color:#345535}
+.thumbnail{width:64px;height:64px;object-fit:contain;border-radius:8px}
+dialog{width:min(720px,95vw);color:#17322c}
+dialog::backdrop{background:#0d2c2466}
+#workflow,.receipt{background:#edf6f2;border-radius:10px;padding:14px;margin:0 0 16px}
+#workflow h3{margin:8px 0 0}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:0;list-style:none;counter-reset:stage}
+.steps li{counter-increment:stage;border:1px solid #cbdad5;border-radius:6px;padding:8px;background:#fff;font-size:13px}
+.steps li::before{content:counter(stage) '. ';font-weight:700}
+.steps .current-step{background:#176b52;border-color:#176b52;color:#fff}
+#detailError{background:#fff7e7;border-radius:6px;padding:10px}
+#detailError[hidden]{display:none}
+#specReview{margin:12px 0}
+#specReview summary{cursor:pointer}
+@media(max-width:580px){.cards,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.item{display:grid;grid-template-columns:minmax(0,1fr)}.item button{width:100%}.filters select{min-width:0}.filters input{min-width:140px}dialog{padding:14px}.thumbnail{width:52px;height:52px}}
+</style></head><body><header><h1>HAPPYSUGAR WORK</h1><button id="logout" hidden>ログアウト</button></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form></section><section id="app" hidden>
+<div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
+<h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
+<h3 id="stateHeading">進捗で絞り込む</h3><div id="stateCards" class="cards" role="group" aria-labelledby="stateHeading"></div>
+</div>
+<div class="filters">
+<select id="store" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select>
+<select id="status" aria-label="進捗"><option value="">全状況</option><option value="attention">確認・修正が必要</option><option value="draft">登録準備中</option><option value="waiting">自動処理・審査待ち</option><option value="completed">完了</option></select>
+<input id="search" type="search" aria-label="商品名・SKU・ASIN" placeholder="商品名・SKU・ASIN"><button id="refresh">更新</button>
+</div><p id="count"></p><div id="items"></div></section><p id="message" role="status" class="error"></p></main><dialog id="detail"><h2>商品詳細</h2><div id="fields"></div><form method="dialog"><button>閉じる</button></form></dialog><script type="module">
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id), labels={draft:'準備中',ready:'登録待ち',queued:'受付済み',processing:'処理中',needs_review:'要確認',aplus_pending:'A+審査中',completed:'完了'};
@@ -26,14 +78,205 @@ function progressLabel(j){
   const queued=localQueued.get(j.id);
   if(queued&&Date.parse(p?.at||0)>=queued) localQueued.delete(j.id);
   else if(queued&&Date.now()-queued<120000) return '自動チェックの開始待ち';
-  if(j.status==='draft'&&p?.phase!=='finished'&&Date.now()-Date.parse(p?.at)<15*60*1000)return phases[p.phase];
+  if(j.status==='draft'&&p?.phase!=='finished'&&Date.now()-Date.parse(p?.at)<15*60*1000)return phases[p.phase]||'自動チェック中';
   if(j.status==='draft'&&p?.phase==='finished'&&outcomes[p.outcome])return outcomes[p.outcome];
   if(j.status==='draft'&&p?.phase&&p.phase!=='finished')return '定期実行で再確認待ち';
   return (j.status==='processing'||j.status==='aplus_pending')&&stages[j.stage]||stateLabel(j);
 }
 const stateLabel=j=>registrationRequests.get(j.id)===j.checkpoint?.registration_proposal?.validated_at&&registrationRequests.has(j.id)&&j.status==='draft'?'本番登録依頼済み':j.status==='draft'&&j.checkpoint?.registration_proposal?.preview_submission_id?'本番登録準備完了':j.aplus_status==='APPROVED'?'A+承認済み':j.status==='draft'&&j.checkpoint?.preparation_result?'準備確認済み':requests.has(j.id)&&j.status==='draft'?'準備依頼済み':labels[j.status]||j.status;
 function msg(s=''){ $('message').textContent=s; }
-function render(){const q=$('search').value.trim().toLowerCase();const rows=jobs.filter(j=>(!$('store').value||j.account_code===$('store').value)&&(!$('status').value||j.status===$('status').value)&&[j.title,j.our_sku,j.amazon_sku,j.asin].some(v=>String(v||'').toLowerCase().includes(q)));$('count').textContent=rows.length+'件（取得済み一覧）';$('items').replaceChildren();if(!rows.length)$('items').textContent='対象商品はありません。';for(const j of rows){const row=document.createElement('div');row.className='item';const left=document.createElement('div'),name=document.createElement('strong'),meta=document.createElement('p'),btn=document.createElement('button');name.textContent=j.title;meta.className='muted';meta.textContent=[...new Set([j.account_code,j.our_sku,progressLabel(j),imageLabel(j),aplusLabel(j)].filter(Boolean))].join(' / ');left.append(name,meta);btn.textContent='詳細';btn.dataset.jobId=j.id;btn.onclick=()=>{detailJobId=j.id;const f=$('fields');f.replaceChildren();for(const [k,v] of Object.entries({'商品名':j.title,'店舗':j.account_code,'OurSKU':j.our_sku,'Amazon SKU':j.amazon_sku||('登録予定：'+j.our_sku),'JAN':j.jan,'ASIN':j.asin,'FNSKU':j.fnsku,'状況':progressLabel(j),'メイン画像':imageLabel(j)||'修正待ちなし','A+':aplusLabel(j)||j.aplus_status,'エラー':errorLabel(j)})){const p=document.createElement('p');p.textContent=k+'：'+(v||'未設定');if(k==='状況')p.id='detailProgress';if(k==='エラー')p.id='detailError';if(k==='A+')p.id='detailAplus';if(k==='メイン画像')p.id='detailImage';f.append(p)}const prep=j.checkpoint?.preparation_result;if(prep){const h=document.createElement('h3');h.textContent='登録準備結果';f.append(h);const price=prep['価格計算結果']||{},img=prep['画像確認']||{};const missing=prep['基本必須属性不足']||[];const names=Object.fromEntries((prep['基本必須項目']||[]).map(x=>[x['API項目'],x['日本語名']]));for(const [k,v] of Object.entries({'商品タイプ':prep['商品タイプ'],'登録予定価格':price.price==null?'未取得':price.price.toLocaleString('ja-JP')+'円','推定利益':price.profit==null?'未取得':Math.round(price.profit)+'円','推定利益率':price.profitRate==null?'未取得':(price.profitRate*100).toFixed(2)+'%','商品画像':(img['商品画像数']??'未取得')+' / 7枚','A+画像':(img['Aplus画像数']??'未取得')+' / 6枚','不足項目':missing.map(x=>(x==='item_length_width_height'||x==='item_depth_width_height'?'商品寸法（長さ・幅・高さ）':names[x]||x)).join('、')||'なし'})){const p=document.createElement('p');p.textContent=k+'：'+(v??'未取得');f.append(p)}const note=document.createElement('p');note.className='muted';note.textContent='手数料は推定値です。仕様確認・本番登録はまだ実行されません。';f.append(note);if(j.status==='draft'&&['HAPPYSUGAR','Akaaka','SunnyGlow'].includes(j.account_code)&&!j.asin&&!j.checkpoint?.registration_proposal)addSpecs(f,j,prep)}if(j.status==='draft'&&['HAPPYSUGAR','Akaaka','SunnyGlow'].includes(j.account_code)&&!j.asin&&!prep&&!requests.has(j.id)){const b=document.createElement('button');b.textContent='登録準備を依頼';b.onclick=async()=>{b.disabled=true;try{const {error}=await db.from('listing_preparation_requests').insert({job_id:j.id});if(error){msg('依頼失敗：'+error.message);return}requests.add(j.id);localQueued.set(j.id,Date.now());$('detail').close();render();msg('登録準備を受け付けました。Amazonには未送信です。')}finally{b.disabled=false}};f.append(b)}addPriceEditor(f,j);addRegistration(f,j);if(!$('detail').open)$('detail').showModal()};row.append(left,btn);$('items').append(row)}}
+
+const groups = {
+  attention: '確認・修正が必要',
+  draft: '登録準備中',
+  waiting: '自動処理・審査待ち',
+  completed: '完了'
+};
+const storeStyles = new Map([['HAPPYSUGAR','sugar'],['Akaaka','aka'],['SunnyGlow','sunny']]);
+let specReceipts = new Map(), specQueued = new Map();
+
+function approvalAvailable(j) {
+  const cp = j.checkpoint || {}, p = cp.registration_proposal;
+  return p?.node === true && p.confirmed === false &&
+    (p.price_revision ?? null) === (cp.node_price_revision ?? null) &&
+    ((j.status === 'ready' && p.kind === 'aplus_existing' && j.asin && j.asin === p.asin) ||
+     (j.status === 'draft' && !j.asin && !!p.preview_submission_id));
+}
+function isCheckQueued(j) {
+  const cp = j.checkpoint || {}, progress = cp.node_progress;
+  const started = Date.parse(progress?.at) || 0;
+  const receipt = specReceipts.get(j.id);
+  const queuedAt = specQueued.get(j.id);
+  if (queuedAt && started >= queuedAt) specQueued.delete(j.id);
+  if (queuedAt && started < queuedAt && Date.now() - queuedAt < 15 * 60 * 1000) return true;
+  return (Date.parse(receipt?.created_at) || 0) > started ||
+    (receipt && !progress?.phase && !cp.listing_attempted);
+}
+function jobView(j) {
+  const progress = registrationView(j);
+  return imageLabel(j) ? {...progress, group:'attention', imageAction:true,
+    cta:'画像修正内容を見る', target:'detailImage'} : progress;
+}
+function registrationView(j) {
+  const cp = j.checkpoint || {}, p = cp.node_progress, proposal = cp.registration_proposal;
+  const view = (group, step, label, next, cta, target) => ({group,step,label,next,cta,target});
+  if (j.aplus_status === 'REJECTED')
+    return view('attention', 4, 'A+差し戻し', '差し戻し状況を確認してください。', 'A+の状況を見る', 'detailAplus');
+  if (j.status === 'completed')
+    return view('completed', 5, '完了', 'この商品の登録工程は完了しました。', '登録結果を見る');
+  if (j.status === 'needs_review')
+    return view('attention', j.asin ? 3 : 1, '要確認', '詳細の確認事項を確認してください。', '確認事項を見る', 'detailError');
+  if (j.status === 'aplus_pending')
+    return view('waiting', 4, j.aplus_status === 'APPROVED' ? 'A+承認済み・完了反映待ち' : 'A+審査中', '現在は操作不要です。反映をお待ちください。', 'A+の進捗を見る', 'detailAplus');
+  if (j.status === 'processing' || j.status === 'queued')
+    return view('waiting', j.stage === 'aplus' ? 4 : 3, progressLabel(j), '現在は操作不要です。進捗は自動で更新されます。', '処理状況を見る');
+  if (approvalAvailable(j) && registrationRequests.has(j.id) && registrationRequests.get(j.id) === proposal.validated_at)
+    return view('waiting', j.asin ? 4 : 3, '本番登録依頼済み', '定期実行で処理されます。現在は操作不要です。', '依頼状況を見る');
+  if (j.status === 'draft' && (isCheckQueued(j) || progressLabel(j) === '自動チェックの開始待ち' ||
+      (p?.phase && p.phase !== 'finished') || (cp.node_price_revision && cp.node_price_revision !== cp.node_price_checked_revision))) {
+    const queued = isCheckQueued(j) || cp.node_progress?.phase === 'queued';
+    return view('waiting', 1, queued ? '自動チェックの開始待ち' : progressLabel(j), '現在は操作不要です。チェックが通ると販売価格の確認・承認へ進みます。', 'チェック状況を見る');
+  }
+  if (approvalAvailable(j))
+    return view(isAdmin ? 'attention' : 'waiting', j.asin ? 4 : 2, j.asin ? 'A+承認待ち' : '販売価格の確認・承認待ち',
+      isAdmin ? (j.asin ? '既存ASINを確認し、A+登録を承認してください。' : '検証済みの価格を確認し、登録内容を承認してください。') : '管理者の承認をお待ちください。',
+      j.asin ? 'A+承認内容を見る' : '販売価格を確認', isAdmin ? 'registrationReview' : 'preparationReview');
+  if (j.status === 'ready')
+    return view('waiting', 3, '登録待ち', '現在の登録状況を詳細で確認できます。', '登録状況を見る');
+  if (j.status !== 'draft' || j.asin || cp.listing_attempted)
+    return view('attention', 3, progressLabel(j), '管理者に処理状況を確認してください。', '処理状況を見る');
+  if (p?.phase === 'finished' || j.last_error)
+    return view('attention', 1, outcomes[p?.outcome] || '自動チェック結果を確認', 
+      ['incomplete','preview_rejected'].includes(p?.outcome) ? '不足項目を確認し、入力できる仕様を送信してください。' :
+      p?.outcome === 'price_exception_required' ? '販売価格と推定利益率を確認してください。' :
+      '詳細のチェック結果を確認してください。必要に応じて管理者に確認してください。',
+      'チェック結果を見る', p?.outcome === 'price_exception_required' ? 'priceReview' : 'preparationReview');
+  if (cp.preparation_result)
+    return view('attention', 1, '商品仕様の確認待ち', '不足項目や画像を確認し、分かる仕様を送信してください。', '商品仕様を確認', 'specReview');
+  if (requests.has(j.id))
+    return view('waiting', 0, '登録準備の開始待ち', '定期実行で処理されます。現在は操作不要です。', '準備状況を見る');
+  if (!storeStyles.has(j.account_code))
+    return view('draft', 0, '登録準備中', '詳細で商品情報を確認できます。', '商品情報を見る');
+  return view('draft', 0, '登録準備前', '商品詳細から登録準備を依頼できます。', '登録準備へ', 'preparationRequest');
+}
+
+function node(tag, value, className) {
+  const el = document.createElement(tag);
+  if (value) el.textContent = value;
+  if (className) el.className = className;
+  return el;
+}
+function storeBadge(account) {
+  return node('span', account || '店舗未設定', 'store-badge ' + (storeStyles.get(account) || ''));
+}
+function thumbnail(j) {
+  const urls = j.checkpoint?.preparation_result?.['画像確認']?.['商品画像'];
+  for (const value of Array.isArray(urls) ? urls : []) {
+    if (typeof value !== 'string') continue;
+    let url;
+    try { url = new URL(value); } catch { continue; }
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        !['m.media-amazon.com', 'images-na.ssl-images-amazon.com', 'images-fe.ssl-images-amazon.com'].includes(url.hostname)) continue;
+    const img = node('img', '', 'thumbnail');
+    img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.alt = '';
+    img.addEventListener('error', () => img.remove(), {once:true});
+    img.src = url.href;
+    return img;
+  }
+  return null;
+}
+function filterCard(label, total, filter, value, className = '') {
+  const card = node('button', '', 'filter-card ' + className);
+  card.type = 'button';
+  card.dataset.filter = filter;
+  card.dataset.value = value;
+  card.setAttribute('aria-pressed', String($(filter).value === value));
+  card.append(node('span', label), node('strong', total + ' 件'));
+  card.onclick = () => {
+    $(filter).value = value;
+    render();
+  };
+  return card;
+}
+
+function render() {
+  const active = document.activeElement?.dataset || {};
+  const query = $('search').value.trim().toLowerCase();
+  const unique = new Map();
+  for (const job of jobs) {
+    const key = JSON.stringify(job.our_sku ? [job.account_code, job.our_sku] : [job.id]);
+    const entry = {job, view: jobView(job)};
+    if (!unique.has(key) || (entry.view.group === 'attention' && unique.get(key).view.group !== 'attention')) unique.set(key, entry);
+  }
+  const rows = [...unique.values()];
+  const shopRows = rows.filter(({job}) => !$('store').value || job.account_code === $('store').value);
+  const totals = Object.fromEntries(Object.keys(groups).map(key => [key, 0]));
+  for (const {view} of shopRows) totals[view.group]++;
+  $('stateCards').replaceChildren(filterCard('全状況', shopRows.length, 'status', ''),
+    ...Object.entries(groups).map(([key,label]) => filterCard(label, totals[key], 'status', key, key)));
+  $('storeCards').replaceChildren(filterCard('全店舗', rows.length, 'store', ''),
+    ...[...storeStyles].map(([code,style]) => filterCard(code, rows.filter(({job})=>job.account_code===code).length,'store',code,style)));
+  const visible = shopRows.filter(({job,view}) => (!$('status').value || view.group === $('status').value) &&
+    [job.title,job.our_sku,job.amazon_sku,job.asin].some(value => String(value || '').toLowerCase().includes(query)));
+  const order = Object.keys(groups);
+  visible.sort((a,b) => order.indexOf(a.view.group) - order.indexOf(b.view.group));
+  $('count').textContent = visible.length + '件表示 / ' + rows.length + '商品';
+  const items = $('items');
+  items.replaceChildren();
+  if (!visible.length) items.append(node('p','条件に一致する商品がありません。','muted'));
+  for (const {job:j,view:v} of visible) {
+    const row = node('article','','item');
+    const left = node('div','','item-copy'), actions = node('div','','item-action');
+    const meta = node('div','','badges');
+    meta.append(storeBadge(j.account_code), node('span', groups[v.group], 'state-badge ' + v.group));
+    left.append(meta,node('h3', j.title || j.our_sku || '商品名未設定'),node('p',j.our_sku,'sku'));
+    left.append(node('p',v.label,'current'), node('p',v.next,'muted'));
+    const aplus = aplusLabel(j);
+    if (v.imageAction) left.append(node('p',imageLabel(j),'separate-status'));
+    if (aplus) left.append(node('p', aplus, 'separate-status'));
+    const image = thumbnail(j);
+    if (image) row.append(image);
+    const button = node('button',v.cta);
+    button.dataset.jobId = j.id;
+    button.onclick = () => openDetail(j,v.target);
+    actions.append(button); row.append(left,actions); items.append(row);
+  }
+  if (active.filter || active.jobId) {
+    const candidates = document.querySelectorAll('button[data-filter],button[data-job-id]');
+    [...candidates].find(b => active.filter ? b.dataset.filter === active.filter && b.dataset.value === active.value : b.dataset.jobId === active.jobId)?.focus({preventScroll:true});
+  }
+}
+const stepNames = ['商品情報・画像','商品仕様・自動チェック','販売価格・承認','Amazon登録・FBA','A+登録・審査','完了'];
+function updateWorkflow(j) {
+  const v = jobView(j), panel = $('workflow');
+  if (!panel) return;
+  const steps = node('ol','','steps');
+  stepNames.forEach((label,index) => {
+    const step = node('li',label, index === v.step ? 'current-step' : '');
+    if (index === v.step) step.setAttribute('aria-current','step');
+    steps.append(step);
+  });
+  panel.replaceChildren(node('span',groups[v.group],'state-badge '+v.group),node('h3',v.label),node('p',v.next));
+  if (v.imageAction) panel.append(node('p','メイン画像は修正待ちです。メイン画像欄で修正内容を確認してください。'));
+  panel.append(steps);
+}
+
+function openDetail(j,target){detailJobId=j.id;const f=$('fields');f.replaceChildren();const panel=node('div','','workflow');panel.id='workflow';f.append(panel);updateWorkflow(j);for(const [k,v] of Object.entries({'商品名':j.title,'店舗':j.account_code,'OurSKU':j.our_sku,'Amazon SKU':j.amazon_sku||('登録予定：'+j.our_sku),'JAN':j.jan,'ASIN':j.asin,'FNSKU':j.fnsku,'状況':jobView(j).label,'メイン画像':imageLabel(j)||'修正待ちなし','A+':aplusLabel(j)||j.aplus_status||'進捗なし','確認事項':errorLabel(j)})){const p=document.createElement('p');p.textContent=k+'：'+(v||'未設定');if(k==='状況')p.id='detailProgress';if(k==='確認事項'){p.id='detailError';p.hidden=!v;}if(k==='A+')p.id='detailAplus';if(k==='メイン画像')p.id='detailImage';f.append(p)}const prep=j.checkpoint?.preparation_result;if(prep){const h=document.createElement('h3');h.id='preparationReview';h.textContent='登録準備結果';f.append(h);const price=prep['価格計算結果']||{},img=prep['画像確認']||{};const missing=prep['基本必須属性不足']||[];const names=Object.fromEntries((prep['基本必須項目']||[]).map(x=>[x['API項目'],x['日本語名']]));for(const [k,v] of Object.entries({'商品タイプ':prep['商品タイプ'],'登録予定価格':price.price==null?'未取得':price.price.toLocaleString('ja-JP')+'円','推定利益':price.profit==null?'未取得':Math.round(price.profit)+'円','推定利益率':price.profitRate==null?'未取得':(price.profitRate*100).toFixed(2)+'%','商品画像':(img['商品画像数']??'未取得')+' / 7枚','A+画像':(img['Aplus画像数']??'未取得')+' / 6枚','不足項目':missing.map(x=>(x==='item_length_width_height'||x==='item_depth_width_height'?'商品寸法（長さ・幅・高さ）':names[x]||x)).join('、')||'なし'})){const p=document.createElement('p');p.textContent=k+'：'+(v??'未取得');f.append(p)}const note=document.createElement('p');note.className='muted';note.textContent='手数料は推定値です。仕様確認・本番登録はまだ実行されません。';f.append(note);if(j.status==='draft'&&['HAPPYSUGAR','Akaaka','SunnyGlow'].includes(j.account_code)&&!j.asin&&!j.checkpoint?.registration_proposal)showSpecs(f,j,prep)}if(j.status==='draft'&&['HAPPYSUGAR','Akaaka','SunnyGlow'].includes(j.account_code)&&!j.asin&&!prep&&!requests.has(j.id)){const b=document.createElement('button');b.id='preparationRequest';b.textContent='登録準備を依頼';b.onclick=async()=>{b.disabled=true;try{const {error}=await db.from('listing_preparation_requests').insert({job_id:j.id});if(error){msg('依頼失敗：'+error.message);return}requests.add(j.id);localQueued.set(j.id,Date.now());$('detail').close();render();msg('登録準備を受け付けました。Amazonには未送信です。')}finally{b.disabled=false}};f.append(b)}addPriceEditor(f,j);addRegistration(f,j);if(!$('detail').open)$('detail').showModal()
+if(target) $(target)?.scrollIntoView({block:'nearest'});
+}
+function showSpecs(f,j,prep){
+ const box=node('div');box.id='specReview';f.append(box);
+ const saved=specReceipts.has(j.id);
+ const waiting=isCheckQueued(j)||(j.checkpoint?.node_progress?.phase && j.checkpoint.node_progress.phase!=='finished');
+ if(saved || waiting){
+   const note=node('p', saved ? (waiting ? '商品仕様を送信済みです。チェック結果はこの画面に自動反映されます。' : '商品仕様を送信済みです。上の進捗と登録準備結果を確認してください。') : '自動チェックが進行中です。','receipt');
+   box.append(note);
+   if(waiting)return;
+   const edit=node('details');edit.append(node('summary','送信した仕様を確認・修正'));
+   box.append(edit);addSpecs(edit,j,prep);return;
+ }
+ addSpecs(box,j,prep);
+}
 
 function addPriceEditor(f,j){
  if((!isAdmin&&(!activeUserId||j.assigned_to!==activeUserId))||j.status!=='draft'||j.asin||j.checkpoint?.listing_attempted)return;
@@ -48,6 +291,7 @@ function addPriceEditor(f,j){
   const rec=p.recommendedPrice??p.price;
   if(!Number.isSafeInteger(rec)||rec<1)continue;
   const box=document.createElement('section'), title=document.createElement('h3'), reference=document.createElement('p');
+  if(!f.querySelector('#priceReview'))title.id='priceReview';
   title.textContent=rows.length>1?'販売価格 '+sku:'販売価格';
   reference.textContent='競合 '+yen(p.competitorPrice)+' ／ AI推奨 '+yen(rec)+' ／ 利益率30％の目安価格 '+yen(p.minPrice);
   const input=document.createElement('input'),label=document.createElement('label');
@@ -93,13 +337,13 @@ function addPriceEditor(f,j){
 function addRegistration(f,j){
 const p=j.checkpoint?.registration_proposal;
 const aplus=p?.kind==='aplus_existing'&&j.status==='ready'&&j.asin&&j.asin===p.asin;
-if(!isAdmin||p?.node!==true||p.confirmed!==false||(p.price_revision??null)!==(j.checkpoint?.node_price_revision??null)||(!aplus&&(j.status!=='draft'||j.asin||!p?.preview_submission_id)))return;
-const h=document.createElement('h3');h.textContent=aplus?'既存商品のA+登録':'本番登録準備完了';f.append(h);
+if(!isAdmin||!approvalAvailable(j))return;
+const h=document.createElement('h3');h.id='registrationReview';h.textContent=aplus?'既存商品のA+登録':'本番登録準備完了';f.append(h);
 const n=document.createElement('p');n.textContent=aplus?'既存ASIN '+j.asin+' にA+のみ登録します。':'Amazonプレビュー合格 / 登録価格 '+p.price+'円。登録依頼後、定期実行でAmazonへ送信します。';f.append(n);
 if(Array.isArray(p.children)&&p.children.length){const list=document.createElement('ul');for(const child of p.children){const item=document.createElement('li');item.textContent=child.label+'：'+child.price.toLocaleString('ja-JP')+'円'+(Number.isFinite(child.profitRate)?' ／ '+(child.profitRate*100).toFixed(2)+'%':'');list.append(item)}f.append(list)}
-const approved=registrationRequests.get(j.id)===p.validated_at;
+const approved=registrationRequests.has(j.id)&&registrationRequests.get(j.id)===p.validated_at;
 const b=document.createElement('button');b.dataset.approvalButton='true';b.textContent=approved?'本番登録依頼済み':registrationRequests.has(j.id)?'最新の内容で再承認':aplus?'A+登録のみ承認':'Amazon商品登録・A+登録を依頼';b.disabled=approved;f.append(b);
-b.onclick=async()=>{if(!confirm(aplus?'既存ASINのA+登録を承認しますか？':p.children?.length?'表示された各子商品の価格で親子登録を依頼しますか？':'販売価格 '+p.price+'円'+(Number.isFinite(p.profit_rate)?'、推定利益率 '+(p.profit_rate*100).toFixed(2)+'%':'')+'で本番登録を依頼しますか？'))return;b.disabled=true;try{const payload={validated_at:p.validated_at,price:p.price};const table=db.from('listing_registration_requests');const {error}=registrationRequests.has(j.id)?await table.update(payload).eq('job_id',j.id).select('job_id').single():await table.insert({job_id:j.id,...payload});if(error){n.textContent='依頼失敗：'+error.message;b.disabled=false;return}registrationRequests.set(j.id,p.validated_at);localQueued.set(j.id,Date.now());b.textContent='本番登録依頼済み';n.textContent='受付完了。登録依頼を受け付けました。この画面で進捗を確認できます。';render()}catch(e){n.textContent=String(e);b.disabled=false}};
+b.onclick=async()=>{if(!confirm(aplus?'既存ASINのA+登録を承認しますか？':p.children?.length?'表示された各子商品の価格で親子登録を依頼しますか？':'販売価格 '+p.price+'円'+(Number.isFinite(p.profit_rate)?'、推定利益率 '+(p.profit_rate*100).toFixed(2)+'%':'')+'で本番登録を依頼しますか？'))return;b.disabled=true;try{const payload={validated_at:p.validated_at,price:p.price};const table=db.from('listing_registration_requests');const {error}=registrationRequests.has(j.id)?await table.update(payload).eq('job_id',j.id).select('job_id').single():await table.insert({job_id:j.id,...payload});if(error){n.textContent='依頼失敗：'+error.message;b.disabled=false;return}registrationRequests.set(j.id,p.validated_at);updateWorkflow(j);b.textContent='本番登録依頼済み';n.textContent='受付完了。登録依頼を受け付けました。この画面で進捗を確認できます。';render()}catch(e){n.textContent=String(e);b.disabled=false}};
 }
 async function addSpecs(f,j,prep){
 const form=document.createElement('form');f.append(form);
@@ -144,12 +388,12 @@ const el=field(axis+'_cm',label+'（cm・実測）','');el.type='number';el.min=
 if(noFields&&old.staff_reviewed===true){heading.textContent='商品仕様は確認済みです';hint.textContent='保存済みの確認内容でAmazon登録前チェックを行います。';return;}
 const check=document.createElement('input');check.type='checkbox';check.checked=old.staff_reviewed===true;check.required=false;check.style.width='auto';const l=document.createElement('label');l.append(check,document.createTextNode(' 商品仕様・画像・予定価格を確認しました（任意）'));form.append(l);
 const b=document.createElement('button');b.type='submit';b.textContent=noFields?'確認を保存':'分かる情報だけ送信';form.append(b);const result=document.createElement('p');result.setAttribute('role','status');form.append(result);
-let unsaved=false;form.addEventListener('input',()=>{unsaved=true;form.dataset.dirty='true'});
-form.onsubmit=async e=>{e.preventDefault();b.disabled=true;try{const specs={...old};for(const [k,el] of Object.entries(controls)){if(el.value.trim())specs[k]=el.value.trim();else delete specs[k]}if(prep['Node仕様確認'])specs.node_measurement=true;specs.staff_reviewed=check.checked;specs.partial_submission=true;specs.confirmed_price=prep['登録予定価格'];specs.preparation_checked_at=j.checkpoint.preparation_checked_at;const existing=await db.from('listing_spec_confirmations').select('job_id').eq('job_id',j.id).maybeSingle();if(existing.error){result.textContent='保存確認失敗：'+existing.error.message;return}const {error,data:saved}=existing.data?await db.from('listing_spec_confirmations').update({specs}).eq('job_id',j.id).select('job_id').single():await db.from('listing_spec_confirmations').insert({job_id:j.id,specs}).select('job_id').single();if(error){result.textContent='保存失敗：'+error.message;return;}Object.assign(old,specs);if(unsaved)delete form.dataset.dirty;unsaved=false;localQueued.set(j.id,Date.now());if($('detailProgress'))$('detailProgress').textContent='状況：自動チェックの開始待ち';result.textContent='確認を保存しました。自動チェックの結果はこの画面に反映されます。';}finally{b.disabled=false}};
+form.addEventListener('input',()=>{form.dataset.dirty='true'});
+form.onsubmit=async e=>{e.preventDefault();const submittedBy=activeUserId;b.disabled=true;try{const specs={...old};for(const [k,el] of Object.entries(controls)){if(el.value.trim())specs[k]=el.value.trim();else delete specs[k]}if(prep['Node仕様確認'])specs.node_measurement=true;specs.staff_reviewed=check.checked;specs.partial_submission=true;specs.confirmed_price=prep['登録予定価格'];specs.preparation_checked_at=j.checkpoint.preparation_checked_at;const existing=await db.from('listing_spec_confirmations').select('job_id').eq('job_id',j.id).maybeSingle();if(existing.error){result.textContent='保存確認失敗：'+existing.error.message;return}const {error,data:saved}=existing.data?await db.from('listing_spec_confirmations').update({specs}).eq('job_id',j.id).select('job_id').single():await db.from('listing_spec_confirmations').insert({job_id:j.id,specs}).select('job_id').single();if(error){result.textContent='保存失敗：'+error.message;return;}if(activeUserId!==submittedBy)return;Object.assign(old,specs);specQueued.set(j.id,Date.now());specReceipts.set(j.id,{created_at:new Date().toISOString()});if(detailJobId===j.id&&form.isConnected){openDetail(j);$('specReview')?.scrollIntoView({block:'nearest'});}render();}finally{b.disabled=false}};
 }
 
-async function load(){const g=++generation;const {data,error}=await db.from('listing_jobs').select('id,account_code,our_sku,amazon_sku,jan,title,status,stage,asin,fnsku,aplus_status,last_error,assigned_to,checkpoint').order('created_at',{ascending:false}).limit(500);if(g!==generation)return;if(error){msg('商品取得失敗：'+error.message);return}const req=await db.from('listing_preparation_requests').select('job_id');if(g!==generation)return;if(req.error){msg('依頼状況取得失敗：'+req.error.message);return}requests=new Set((req.data||[]).map(x=>x.job_id));const rr=await db.from('listing_registration_requests').select('job_id,validated_at');if(g!==generation)return;if(rr.error){msg('登録依頼取得失敗：'+rr.error.message);return}registrationRequests=new Map((rr.data||[]).map(x=>[x.job_id,x.validated_at]));const previous=jobs.find(j=>j.id===detailJobId);jobs=data||[];render();const current=jobs.find(j=>j.id===detailJobId);if($('detail').open&&current){if($('detailProgress'))$('detailProgress').textContent='状況：'+progressLabel(current);if($('detailError'))$('detailError').textContent='エラー：'+(errorLabel(current)||'未設定');if($('detailAplus'))$('detailAplus').textContent='A+：'+(aplusLabel(current)||current.aplus_status||'未設定');if($('detailImage'))$('detailImage').textContent='メイン画像：'+(imageLabel(current)||'修正待ちなし');const proposalChanged=previous?.checkpoint?.registration_proposal?.validated_at!==current.checkpoint?.registration_proposal?.validated_at;const resultChanged=previous?.checkpoint?.node_price_revision!==current.checkpoint?.node_price_revision||previous?.checkpoint?.node_price_checked_revision!==current.checkpoint?.node_price_checked_revision||previous?.checkpoint?.preparation_checked_at!==current.checkpoint?.preparation_checked_at||previous?.status!==current.status;if((proposalChanged||(resultChanged&&!$('fields').querySelector('form[data-dirty]'))))Array.from($('items').querySelectorAll('button[data-job-id]')).find(b=>b.dataset.jobId===detailJobId)?.click();}if(jobs.length===500)msg('最新500件を表示しています。')}
-async function session(s){++generation;activeUserId=null;isAdmin=false;jobs=[];$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('profile').textContent=data.display_name+' さん';$('app').hidden=false;await load()}
+async function load(){const g=++generation;const {data,error}=await db.from('listing_jobs').select('id,account_code,our_sku,amazon_sku,jan,title,status,stage,asin,fnsku,aplus_status,last_error,assigned_to,checkpoint').order('created_at',{ascending:false}).limit(500);if(g!==generation)return;if(error){msg('商品取得失敗：'+error.message);return}const req=await db.from('listing_preparation_requests').select('job_id');if(g!==generation)return;if(req.error){msg('依頼状況取得失敗：'+req.error.message);return}requests=new Set((req.data||[]).map(x=>x.job_id));const rr=await db.from('listing_registration_requests').select('job_id,validated_at');if(g!==generation)return;if(rr.error){msg('登録依頼取得失敗：'+rr.error.message);return}registrationRequests=new Map((rr.data||[]).map(x=>[x.job_id,x.validated_at]));const receipts=await db.from('listing_spec_confirmations').select('job_id,created_at');if(g!==generation)return;if(receipts.error){msg('仕様の送信状況を取得できません：'+receipts.error.message);return}const previous=jobs.find(j=>j.id===detailJobId);const previousView=previous&&jobView(previous);specReceipts=new Map((receipts.data||[]).map(row=>[row.job_id,row]));jobs=data||[];render();const current=jobs.find(j=>j.id===detailJobId);if($('detail').open&&!current)$('detail').close();if($('detail').open&&current){updateWorkflow(current);if($('detailProgress'))$('detailProgress').textContent='状況：'+jobView(current).label;if($('detailError')){const issue=errorLabel(current);$('detailError').textContent='確認事項：'+issue;$('detailError').hidden=!issue;}if($('detailAplus'))$('detailAplus').textContent='A+：'+(aplusLabel(current)||current.aplus_status||'進捗なし');if($('detailImage'))$('detailImage').textContent='メイン画像：'+(imageLabel(current)||'修正待ちなし');const proposalChanged=previous?.checkpoint?.registration_proposal?.validated_at!==current.checkpoint?.registration_proposal?.validated_at;const resultChanged=previousView?.label!==jobView(current).label||previous?.checkpoint?.node_progress?.at!==current.checkpoint?.node_progress?.at||previous?.checkpoint?.node_price_revision!==current.checkpoint?.node_price_revision||previous?.checkpoint?.node_price_checked_revision!==current.checkpoint?.node_price_checked_revision||previous?.checkpoint?.preparation_checked_at!==current.checkpoint?.preparation_checked_at||previous?.status!==current.status;if((proposalChanged||(resultChanged&&!$('fields').querySelector('form[data-dirty]'))))openDetail(current);}if(jobs.length===500)msg('最新500件を表示しています。')}
+async function session(s){++generation;activeUserId=null;isAdmin=false;jobs=[];requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();localQueued.clear();$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('profile').textContent=data.display_name+' さん';$('app').hidden=false;await load()}
 $('loginForm').onsubmit=async e=>{e.preventDefault();msg();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)msg('ログイン失敗：'+error.message);else $('password').value=''}finally{b.disabled=false}};
 $('logout').onclick=async()=>{const {error}=await db.auth.signOut();if(error)msg(error.message)};
 async function refresh(){
