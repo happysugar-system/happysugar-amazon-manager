@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin">
+<title>Amazon広告の店舗連携</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf3f1;color:#17322c;font:16px system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:28px 16px}
+section,article{padding:18px;border:1px solid #cbdad5;border-radius:12px;background:#fff;margin-bottom:12px}
+h1{font-size:1.6rem}h2{font-size:1.15rem}
+label{display:block;margin:10px 0}
+input,select,button{font:inherit;padding:9px;border-radius:6px;border:1px solid #879e97}
+input,select{display:block;width:100%;margin-top:4px}
+button{background:#176b52;color:white;cursor:pointer;margin:4px 8px 4px 0}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #116eac;outline-offset:2px}
+#message{min-height:1.5em}
+</style>
+</head>
+<body>
+<main>
+<h1>Amazon広告の店舗連携</h1>
+<p id="message" role="status" aria-live="polite"></p>
+<section id="signin" hidden>
+<form id="login">
+<label>メールアドレス<input id="email" autocomplete="username" type="email" required></label>
+<label>パスワード<input id="password" autocomplete="current-password" type="password" required></label>
+<button>管理者としてログイン</button>
+</form>
+</section>
+<section id="workspace" hidden>
+<button id="refresh" type="button">候補を更新</button>
+<button id="signout" type="button">ログアウト</button>
+<p>店舗ごとにAmazonで同意し、認証後に候補を更新して該当プロファイルを保存してください。</p>
+<div id="stores"></div>
+</section>
+</main>
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+const base = "https://osldblrpjmcpmxmucqwo.supabase.co";
+const api = base + "/functions/v1/amazon-ads-oauth/";
+const db = createClient(base, "sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb");
+const get = id => document.getElementById(id);
+
+async function call(path, body) {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) throw new Error("管理者としてログインしてください。");
+  const response = await fetch(api + path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + session.access_token, ...(body && { "Content-Type": "application/json" }) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "処理に失敗しました。");
+  return result;
+}
+
+function add(parent, tag, text) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function action(button, run) {
+  return async event => {
+    event.preventDefault();
+    button.disabled = true;
+    get("message").textContent = "";
+    try {
+      await run();
+    } catch (error) {
+      get("message").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+async function refresh() {
+  const { stores, connections, pending } = await call("status");
+  const container = get("stores");
+  container.replaceChildren();
+  for (const store of stores) {
+    const card = add(container, "article");
+    add(card, "h2", store.brand || store.code);
+    const connection = connections.find(row => row.account_code === store.code);
+    add(card, "p", connection ? "連携済み · プロファイル " + connection.profile_id : "未連携");
+    const start = add(card, "button", connection ? "Amazonで再認証" : "Amazonで認証");
+    const launchForm = add(card, "form");
+    launchForm.method = "post";
+    launchForm.action = api + "launch";
+    launchForm.target = "_blank";
+    const ticket = add(launchForm, "input");
+    ticket.type = "hidden";
+    ticket.name = "launch";
+    start.onclick = action(start, async () => {
+      ticket.value = (await call("start", { account: store.code })).launch;
+      launchButton.hidden = false;
+      start.hidden = true;
+      launchButton.focus();
+    });
+    const launchButton = add(launchForm, "button", "Amazonを開く（新しいタブ）");
+    launchButton.hidden = true;
+    launchForm.onsubmit = () => {
+      get("message").textContent = "Amazonでの認証が終わったら「候補を更新」を押してください。";
+      setTimeout(() => {
+        ticket.value = "";
+        launchButton.hidden = true;
+        start.hidden = false;
+      }, 0);
+    };
+    for (const flow of pending.filter(row => row.account_code === store.code)) {
+      const form = add(card, "form");
+      const label = add(form, "label", "広告プロファイル");
+      const select = add(label, "select");
+      const placeholder = add(select, "option", "プロファイルを選択");
+      placeholder.value = "";
+      select.required = true;
+      for (const profile of flow.candidates) {
+        const option = add(select, "option", [profile.name, profile.type, profile.id].filter(Boolean).join(" · "));
+        option.value = profile.id;
+      }
+      const save = add(form, "button", "店舗に保存");
+      form.onsubmit = action(save, async () => {
+        await call("confirm", { flow: flow.id, profile: select.value });
+        await refresh();
+        get("message").textContent = store.brand + "の広告プロファイルを保存しました。";
+      });
+    }
+  }
+}
+
+async function showSession() {
+  const { data: { session } } = await db.auth.getSession();
+  get("signin").hidden = Boolean(session);
+  get("workspace").hidden = !session;
+  if (session) await refresh();
+}
+
+get("login").onsubmit = action(get("login").querySelector("button"), async () => {
+  const { error } = await db.auth.signInWithPassword({ email: get("email").value, password: get("password").value });
+  get("password").value = "";
+  if (error) throw new Error("ログインできませんでした。");
+  await showSession();
+});
+get("signout").onclick = action(get("signout"), async () => {
+  const { error } = await db.auth.signOut({ scope: "local" });
+  if (error) throw new Error("ログアウトできませんでした。");
+  get("stores").replaceChildren();
+  await showSession();
+});
+get("refresh").onclick = action(get("refresh"), refresh);
+showSession().catch(error => { get("message").textContent = error.message; });
+</script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+[functions.amazon-ads-oauth]
+verify_jwt = false
