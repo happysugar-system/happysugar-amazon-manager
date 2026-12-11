@@ -22,6 +22,7 @@ button:disabled{opacity:.5;cursor:default}
 </head>
 <body>
 <main>
+<p><a href="./">商品管理へ戻る</a></p>
 <h1>Amazon広告の店舗連携</h1>
 <p id="message" role="status" aria-live="polite"></p>
 <section id="signin" hidden>
@@ -31,9 +32,9 @@ button:disabled{opacity:.5;cursor:default}
 <button>管理者としてログイン</button>
 </form>
 </section>
+<button id="signout" type="button" hidden>ログアウト</button>
 <section id="workspace" hidden>
 <button id="refresh" type="button">候補を更新</button>
-<button id="signout" type="button">ログアウト</button>
 <p>店舗ごとにAmazonで同意し、認証後に候補を更新して該当プロファイルを保存してください。</p>
 <div id="stores"></div>
 </section>
@@ -138,8 +139,12 @@ async function refresh() {
 async function showSession() {
   const { data: { session } } = await db.auth.getSession();
   get("signin").hidden = Boolean(session);
-  get("workspace").hidden = !session;
-  if (session) await refresh();
+  get("signout").hidden = !session;
+  get("workspace").hidden = true;
+  if (session) {
+    await refresh();
+    get("workspace").hidden = false;
+  }
 }
 
 get("login").onsubmit = action(get("login").querySelector("button"), async () => {

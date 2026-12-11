@@ -6,7 +6,7 @@
 
 1. Amazon Developer の `Happysugar Ads Manager` の「許可された返信URL」に `https://osldblrpjmcpmxmucqwo.supabase.co/functions/v1/amazon-ads-oauth/callback` を登録する。
 2. [Edge Function Secrets](https://supabase.com/dashboard/project/osldblrpjmcpmxmucqwo/functions/secrets) に `AMAZON_ADS_CLIENT_ID` と `AMAZON_ADS_CLIENT_SECRET` を登録する。値は Amazon Developer から直接入力する。
-3. 管理者用の `ads.html` を管理アプリと同じオリジンで開く。手元で確認する場合は、このフォルダーで `python -m http.server 8787 --bind 127.0.0.1` を実行し、[店舗連携画面](http://127.0.0.1:8787/ads.html) を開く。既存の Supabase 管理者アカウントでログインする。
+3. [Amazon管理アプリ](https://happysugar-system.github.io/happysugar-amazon-manager/) に既存の管理者アカウントでログインし、上部の「Amazon広告の店舗連携」を開く。[店舗連携画面の直接URL](https://happysugar-system.github.io/happysugar-amazon-manager/ads.html) からもログインできる。
 4. Akaaka、HAPPY SUGAR、Sunny Glow を1店舗ずつ処理する。「Amazonで認証」からAmazonを開いて同意し、店舗連携画面で「候補を更新」を押す。店舗名とプロファイルIDを照合し、「店舗に保存」を押す。3店舗に権限があるAmazonユーザーなら、各店舗で同じユーザーを使える。権限が店舗ごとに分かれている場合は、対象店舗のAmazonユーザーで同意する。
 
 ## 保存とアクセス
@@ -21,4 +21,4 @@
 
 - `supabase/migrations/20261211110918_amazon_ads_oauth.sql` は既存プロジェクトに適用済み。
 - Edge Function `amazon-ads-oauth` は既存プロジェクトにデプロイ済み。ゲートウェイのJWTチェックをこの関数のみ無効にし、コールバックは state と Cookie、管理操作は関数内で JWT と権限を検証する。
-- 広告キャンペーンの取得・更新、アクセストークンの定期更新、管理アプリのトップ画面への導線は今後の連携工程。
+- 広告キャンペーンの取得・更新、アクセストークンの定期更新は今後の連携工程。
