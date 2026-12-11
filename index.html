@@ -335,8 +335,9 @@ function openDetail(j, target) {
     void addConfirmation(f,j,prep || {});
   } else if (jobView(j).group === 'attention') {
     f.append(node('p',actionGuidance(j),'error'));
-    if (!approvalAvailable(j) && prep?.['不足確認専用'] && j.status === 'draft' && !requests.has(j.id)) {
-      const b = node('button','入力項目を取得');
+    if (!approvalAvailable(j) && (prep?.['不足確認専用'] || j.checkpoint?.node_progress?.outcome === 'review_required') &&
+        isAdmin && j.status === 'draft' && !j.asin && !j.checkpoint?.listing_attempted && !requests.has(j.id)) {
+      const b = node('button','修正して再申請');
       b.onclick = async () => {
         b.disabled = true;
         const {error} = await db.from('listing_preparation_requests').insert({job_id:j.id});
@@ -453,14 +454,15 @@ async function addConfirmation(parent,j,prep,inline = false) {
         input.append(new Option('選択してください',''),...choices.map(([value,label])=>new Option(label,value)));
       } else if (['integer','number'].includes(d.type)) {
         input.type = 'number'; input.step = d.type === 'integer' ? '1' : 'any';
-        if (d.min != null) input.min = d.min;
+        if (d.min != null) input.min = /^(length|width|height|depth|thickness)_cm$/.test(d.key) ? Math.max(.01,d.min) : d.min;
         if (d.max != null) input.max = d.max;
       } else {
         input.type = 'text';
         if (d.minLength != null) input.minLength = d.minLength;
         input.maxLength = d.maxLength ?? 500;
       }
-      input.value = String(saved[d.key] ?? '');
+      const knownDimension = /^(length|width|height|depth|thickness)_cm$/.exec(d.key)?.[1];
+      input.value = String(saved[d.key] ?? prep['入力項目定義']?.dimensions?.[knownDimension] ?? '');
       const label = node('label',d.label);
       label.append(input);
       specs.append(label);
