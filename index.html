@@ -305,7 +305,7 @@ function reviewCategories(job) {
   const keys = new Set((job._catalog?.findings ?? []).map(item=>item.category));
   if (!job._catalogOnly) {
     const cp=job.checkpoint || {}, detail=cp.node_review_detail;
-    const message=[jError(job),cp.node_progress?.outcome].join(' ');
+    const message=[job.last_error,cp.node_progress?.outcome].join(' ');
     if (detail?.kind==='research' || /原価|FBA手数料|利益率/.test(message)) keys.add('cost');
     if (detail?.kind==='identity' || /既存商品|重複/.test(message)) keys.add('identity');
     if (detail?.kind==='quantity' || missingSpecs(cp.preparation_result)) keys.add('specs');
@@ -317,7 +317,6 @@ function reviewCategories(job) {
   if (!keys.size) keys.add('other');
   return keys;
 }
-function jError(job) { return job.last_error || ''; }
 async function loadCatalog() {
   if (catalogLoading || !activeUserId || Date.now()-catalogLoadedAt<60000) return;
   const actor=activeUserId;
@@ -579,7 +578,40 @@ function renderCatalogDetail(parent,record) {
     const button=node('button','検索キーワードだけを更新');
     const result=node('p','','muted');
     result.setAttribute('role','status');
-    form.append(label,button,result);
+    const ai=node('button','AIでキーワード候補を作成');
+    ai.type='button';
+    let draftTimer;
+    const checkDraft=async()=>{
+      clearTimeout(draftTimer);
+      if (!form.isConnected) return;
+      const {data,error}=await db.from('oem_amazon_keyword_drafts').select('status,keywords')
+        .eq('account_code',record.account_code).eq('amazon_sku',record.amazon_sku).eq('asin',record.asin).maybeSingle();
+      if (!form.isConnected || error) return;
+      if (data?.status==='ready') {
+        if (!input.value.trim()) input.value=data.keywords;
+        result.textContent='候補を確認・編集してから更新してください。';
+        ai.disabled=false;
+      } else if (['queued','drafting'].includes(data?.status)) {
+        result.textContent='AI候補の作成待ちです。次回同期で処理します。';
+        ai.disabled=true;
+        draftTimer=setTimeout(checkDraft,30000);
+      } else if (data?.status==='failed') {
+        result.textContent='AI候補を作成できませんでした。手入力でも更新できます。';
+        ai.disabled=false;
+      }
+    };
+    ai.onclick=async()=>{
+      ai.disabled=true;
+      try {
+        const {error}=await db.rpc('request_oem_keyword_draft',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
+        if (error) {result.textContent=error.message;ai.disabled=false;return;}
+        await checkDraft();
+      } catch {
+        result.textContent='候補を予約できませんでした。';ai.disabled=false;
+      }
+    };
+    form.append(label,ai,button,result);
+    queueMicrotask(checkDraft);
     form.onsubmit=async event=>{
       event.preventDefault();button.disabled=true;
       try {
