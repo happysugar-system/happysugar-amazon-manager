@@ -50,7 +50,7 @@ dialog::backdrop{background:#0d2c2466}
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form></section><section id="app" hidden>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
-<p id="totals" class="muted"></p><button type="button" id="prepCount" class="filter-card"></button><div id="stateCards" class="cards" role="group" aria-label="登録状況"></div>
+<p id="totals" class="muted"></p><button type="button" id="prepCount" class="filter-card"></button><button type="button" id="rejectedCount" class="filter-card"></button> <button type="button" id="heldCount" class="filter-card"></button><div id="stateCards" class="cards" role="group" aria-label="登録状況"></div>
 </div>
 <div class="filters">
 <select id="store" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select>
@@ -121,6 +121,12 @@ const groups = {
   waiting: '処理中',
   completed: '完了'
 };
+const dispositionLabels = {rejected:'登録却下',held:'保留',restore:'登録対象へ復活'};
+const dispositionReasons = {
+  research_error:'誤リサーチ',insufficient_profit:'利益不足',missing_fba_fee:'FBA料金未反映',
+  unavailable_supplier:'仕入れ不可',market_changed:'競合状況の変化',
+  safety_regulation:'規制・安全性の問題',other:'その他（自由入力）'
+};
 const storeStyles = new Map([['HAPPYSUGAR','sugar'],['Akaaka','aka'],['SunnyGlow','sunny']]);
 let specReceipts = new Map(), specQueued = new Map();
 let activeTab = 'draft';
@@ -137,7 +143,7 @@ function saveView() {
 function restoreView() {
   let saved;
   try { saved=JSON.parse(localStorage.getItem(viewKey()) || '{}'); } catch { saved={}; }
-  activeTab=Object.hasOwn(groups,saved.tab) || saved.tab==='preparing' ? saved.tab : 'draft';
+  activeTab=Object.hasOwn(groups,saved.tab) || ['preparing','rejected','held'].includes(saved.tab) ? saved.tab : 'draft';
   $('store').value=storeStyles.has(saved.store) ? saved.store : '';
   $('search').value=typeof saved.search==='string' ? saved.search : '';
   restoreScroll=Math.max(0,Number(saved.scroll)||0);
@@ -174,6 +180,11 @@ function isCheckQueued(j) {
   return received > started && Date.now() - received < 15 * 60 * 1000 && !cp.listing_attempted;
 }
 function jobView(j) {
+  if (['rejected','held'].includes(j.status))
+    return {group:j.status,step:0,label:dispositionLabels[j.status],next:'理由と操作履歴を確認できます。',
+      cta:'履歴を見る',target:'detailDisposition'};
+  if (j.checkpoint?.node_disposition_reprepare && j.last_error)
+    return {group:'attention',step:0,label:'復活後の登録準備を確認',next:j.last_error,cta:'詳細を見る'};
   const progress = registrationView(j);
   return imageLabel(j) ? {...progress, group:'attention', imageAction:true,
     cta:'画像修正内容を見る', target:'detailImage'} : progress;
@@ -290,15 +301,22 @@ function render() {
   }
   const rows = [...unique.values()];
   const shopRows = rows.filter(({job}) => !$('store').value || job.account_code === $('store').value);
-  const totals = {...Object.fromEntries(Object.keys(groups).map(key => [key, 0])),preparing:0};
+  const totals = {...Object.fromEntries(Object.keys(groups).map(key => [key, 0])),preparing:0,rejected:0,held:0};
   for (const {view} of shopRows) totals[view.group]++;
-  const allCompleted=rows.filter(({view})=>view.group==='completed').length;
-  $('totals').textContent='全店舗 '+rows.length+'件 ／ 未完了 '+(rows.length-allCompleted)+'件 ／ 申請可能 '+
-    rows.filter(({view})=>view.group==='draft').length+'件 ／ 完了率 '+(rows.length ? (100*allCompleted/rows.length).toFixed(1) : '0')+'%';
+  const activeRows=rows.filter(({view})=>!['rejected','held'].includes(view.group));
+  const allCompleted=activeRows.filter(({view})=>view.group==='completed').length;
+  $('totals').textContent='全店舗 '+rows.length+'件 ／ 未完了 '+(activeRows.length-allCompleted)+'件 ／ 申請可能 '+
+    activeRows.filter(({view})=>view.group==='draft').length+'件 ／ 完了率 '+(activeRows.length ? (100*allCompleted/activeRows.length).toFixed(1) : '0')+'%';
   const prep=$('prepCount');
   prep.textContent='準備中 '+totals.preparing+'件';
   prep.setAttribute('aria-pressed',String(activeTab==='preparing'));
   prep.onclick=()=>{activeTab='preparing';render();saveView();};
+  for (const status of ['rejected','held']) {
+    const counter=$(status+'Count');
+    counter.textContent=dispositionLabels[status]+' '+totals[status]+'件';
+    counter.setAttribute('aria-pressed',String(activeTab===status));
+    counter.onclick=()=>{activeTab=status;render();saveView();};
+  }
   $('stateCards').replaceChildren(
     ...Object.entries(groups).map(([key,label]) => filterCard(label, totals[key], 'status', key, key)));
   $('storeCards').replaceChildren(filterCard('全店舗', rows.length, 'store', ''),
@@ -317,7 +335,7 @@ function render() {
     const row = node('article','','item');
     const left = node('div','','item-copy'), actions = node('div','','item-action');
     const meta = node('div','','badges');
-    meta.append(storeBadge(j.account_code), node('span', groups[v.group] || '準備中', 'state-badge ' + v.group));
+    meta.append(storeBadge(j.account_code), node('span', groups[v.group] || dispositionLabels[v.group] || '準備中', 'state-badge ' + v.group));
     const title = node('a',j.title || j.our_sku || '商品名未設定');
     title.href = '#detail';
     title.onclick = event => {event.preventDefault();openDetail(j,v.target);};
@@ -354,7 +372,7 @@ function updateWorkflow(j) {
     if (index === v.step) step.setAttribute('aria-current','step');
     steps.append(step);
   });
-  panel.replaceChildren(node('span',groups[v.group] || '準備中','state-badge '+v.group),node('h3',v.label),node('p',v.next));
+  panel.replaceChildren(node('span',groups[v.group] || dispositionLabels[v.group] || '準備中','state-badge '+v.group),node('h3',v.label),node('p',v.next));
   if (v.imageAction) panel.append(node('p','メイン画像は修正待ちです。メイン画像欄で修正内容を確認してください。'));
   panel.append(steps);
 }
@@ -434,8 +452,101 @@ function openDetail(j, target) {
     };
     f.append(form);
   }
+  renderDisposition(f,j);
   if (!$('detail').open) $('detail').showModal();
   if (target) $(target)?.scrollIntoView({block:'nearest'});
+}
+
+function renderDisposition(parent,j) {
+  const history = j.checkpoint?.registration_disposition?.history ?? [];
+  const inactive = ['rejected','held'].includes(j.status);
+  const canManage = isAdmin || j.assigned_to === activeUserId;
+  const canStop = canManage && ((!j.asin && j.stage === 'validation' &&
+    ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted) ||
+    (!!j.asin && ['completed','needs_review'].includes(j.status)));
+  if (!history.length && !canStop && !(inactive && isAdmin)) return;
+  const panel = node('div');
+  panel.id = 'detailDisposition';
+  if (history.length) {
+    panel.append(node('h3','却下・保留の履歴'));
+    for (const entry of [...history].reverse()) {
+      const info = [dispositionLabels[entry.action],dispositionReasons[entry.reason_code],entry.note,
+        entry.actor_name || entry.actor_id,new Date(entry.at).toLocaleString('ja-JP')];
+      panel.append(node('p',info.filter(Boolean).join(' ／ ')));
+    }
+  }
+  const status = node('p','','error');
+  status.setAttribute('role','status');
+  const form = node('form');
+  form.hidden = true;
+  const reasons = node('select');
+  reasons.append(new Option('却下理由を選択してください',''),
+    ...Object.entries(dispositionReasons).map(([key,label])=>new Option(label,key)));
+  const reasonLabel = node('label','却下理由');
+  reasonLabel.append(reasons);
+  const note = node('textarea');
+  note.maxLength = 500;
+  const noteLabel = node('label','補足・自由入力');
+  noteLabel.append(note);
+  const submit = node('button');
+  const buttons = [];
+  let action, sending = false;
+  for (const choice of inactive && isAdmin ? ['restore'] : canStop ? ['rejected','held'] : []) {
+    const button = node('button',dispositionLabels[choice]);
+    button.type = 'button';
+    button.onclick = () => {
+      action = choice;
+      form.hidden = false;
+      form.dataset.dirty = 'true';
+      reasonLabel.hidden = reasons.disabled = choice !== 'rejected';
+      reasons.required = choice === 'rejected';
+      noteLabel.hidden = note.disabled = choice === 'restore';
+      note.value = '';
+      reasons.value = '';
+      note.required = false;
+      status.textContent = '';
+      submit.textContent = choice === 'rejected' ? '却下内容を確認' : dispositionLabels[choice]+'を確定';
+    };
+    buttons.push(button);
+    panel.append(button);
+  }
+  reasons.onchange = () => {note.required = reasons.value === 'other';};
+  form.append(reasonLabel,noteLabel,submit);
+  form.onsubmit = async event=>{
+    event.preventDefault();
+    if (sending || activeSubmissions.has(j.id)) return;
+    if (action === 'rejected' && !confirm(j.our_sku+'を登録却下しますか？ 理由 '+dispositionReasons[reasons.value])) return;
+    sending = true;
+    activeSubmissions.add(j.id);
+    submit.disabled = true;
+    for (const button of buttons) button.disabled = true;
+    try {
+      const {error} = await db.rpc('set_oem_registration_disposition',{
+        target_job:j.id,expected_updated_at:j.updated_at,action,
+        reason_code:action==='rejected' ? reasons.value : null,note:note.disabled ? null : note.value.trim()
+      });
+      if (error) {
+        status.textContent = error.message;
+        if (error.code==='40001') { delete form.dataset.dirty; await refresh(); }
+        return;
+      }
+      delete form.dataset.dirty;
+      if (['rejected','held'].includes(action)) activeTab=action;
+      else if (['rejected','held'].includes(activeTab)) activeTab=j.asin ? 'completed' : 'preparing';
+      saveView();
+      await refresh();
+    } catch {
+      status.textContent = '保存結果を確認できませんでした。最新の状態を取得してください。';
+      await refresh();
+    } finally {
+      sending = false;
+      activeSubmissions.delete(j.id);
+      submit.disabled = false;
+      for (const button of buttons) button.disabled = false;
+    }
+  };
+  panel.append(form,status);
+  parent.append(panel);
 }
 
 function renderReview(parent,j,detail) {
