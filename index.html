@@ -242,7 +242,7 @@ function storeBadge(account) {
 function coverId(j) {
   const cp = j.checkpoint || {};
   return cp.node_variation?.items?.find(item=>item.ourSku === j.our_sku)?.coverId ||
-    cp.preparation_result?.['画像確認']?.['表紙Drive画像ID'];
+    cp.preparation_result?.['画像確認']?.['表紙Drive画像ID'] || cp.node_review_detail?.cover;
 }
 function thumbnail(j, detail = false) {
   const id = coverId(j);
@@ -456,7 +456,7 @@ function renderReview(parent,j,detail) {
   for (const row of detail.comparison || []) {
     parent.append(node('p',(row.match?'一致 ':'不一致 ')+row.field+' ／ Amazon '+(row.amazon || '未取得')+' ／ 登録情報 '+(row.expected || '未取得')));
   }
-  const urls=[detail.link,...(detail.kind==='amazon' ?
+  const urls=[detail.link,...(detail.links || []),...(detail.kind==='amazon' ?
     (detail.issues || []).flatMap(issue=>issue.reason?.match(/https:\/\/sellercentral\.amazon\.co\.jp\/hz\/approvalrequest\?[^\s<>]+/g) || []) : [])];
   for (const address of new Set(urls.filter(Boolean))) {
     try {
