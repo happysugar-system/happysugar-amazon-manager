@@ -63,7 +63,7 @@ const $=id=>document.getElementById(id), labels={draft:'準備中',ready:'登録
 let jobs=[],generation=0,requests=new Set(),registrationRequests=new Map(),isAdmin=false,activeUserId=null,detailJobId=null,loadRunning=false;
 const localQueued=new Map();
 const phases={queued:'変更価格の検証待ち',collecting:'商品情報・画像を取得中',pricing:'利益を計算中',supplementing:'不足項目を確認・補完中',amazon_validation:'Amazon登録前チェック中',registration_check:'承認内容を再チェック中'};
-const outcomes={price_exception_required:'利益率30％未満・再検証待ち',existing_linked:'既存ASINをマスター・リンクアップに反映',existing_aplus_approval:'既存商品・A+承認待ち',existing_identity_review:'要確認（既存商品の照合不一致）',incomplete:'要確認（仕様・画像・利益条件）',quantity_conflict:'要確認（販売数量）',set_changed:'要確認（セット構成が変更）',preview_rejected:'要確認（Amazon登録前チェック）',job_conflict:'要確認（重複候補）',sku_exists:'要確認（登録済みSKU）',jan_exists:'要確認（登録済みJAN）',review_required:'処理エラー（定期実行で再確認）',preview_receipt_unknown:'要確認（検証結果を確認できません）'};
+const outcomes={price_exception_required:'利益率30％未満・再検証待ち',existing_linked:'既存ASINをマスター・リンクアップに反映',existing_aplus_approval:'既存商品・A+承認待ち',existing_identity_review:'要確認（既存商品の照合不一致）',existing_identity_unavailable:'既存商品の照合情報を確認',existing_master_conflict:'商品マスターの登録情報を確認',incomplete:'要確認（仕様・画像・利益条件）',quantity_conflict:'要確認（販売数量）',set_changed:'要確認（セット構成が変更）',preview_rejected:'要確認（Amazon登録前チェック）',job_conflict:'要確認（重複候補）',sku_exists:'要確認（登録済みSKU）',jan_exists:'要確認（登録済みJAN）',review_required:'処理エラー（定期実行で再確認）',preview_receipt_unknown:'要確認（検証結果を確認できません）'};
 const stages={listing_wait:'Amazon登録結果・FBA情報を確認中',aplus:'A+登録処理中',aplus_review:'A+審査'};
 const activeMainImageIssues = j => Object.values(j.checkpoint?.node_main_image_issues ??
   (j.checkpoint?.node_main_image_issue ? {previous:j.checkpoint.node_main_image_issue} : {}))
@@ -187,6 +187,8 @@ function registrationView(j) {
   if (j.status === 'completed' && j.aplus_status === 'APPROVED' && j.asin && j.fnsku &&
       cp.listing_registered && cp.master_synced)
     return view('completed',5,'A+審査承認済み');
+  if (j.status === 'needs_review' && cp.node_review_detail?.kind==='identity')
+    return view('attention',1,outcomes[progress?.outcome] || '既存商品を照合できません',actionGuidance(j));
   if (j.status === 'completed' || j.status === 'needs_review')
     return view('attention',3,aplusLabel(j) || '登録状況を要確認', actionGuidance(j));
   if (['processing','queued','aplus_pending'].includes(j.status) || isCheckQueued(j) ||
@@ -449,8 +451,17 @@ function renderReview(parent,j,detail) {
     const line=[issue.field,issue.value!==undefined ? (issue.value || '未入力') : '',issue.reason?.replace(/https?:\/\/\S+/g,'')].filter(Boolean).join(' ／ ');
     if (line && !shown.has(line)) { shown.add(line);parent.append(node('p',line)); }
   }
+  const corrections={
+    SKU:'Seller Centralの出品者SKUと、商品マスターのSKU（Amazon）を照合してください。',
+    JAN:'商品ラベルのJANと、Amazon・商品マスターのJANを確認してください。',
+    ASIN:'Seller CentralでSKUに紐付くASINを確認し、商品マスターのASINと照合してください。',
+    商品名:'Amazonの商品名と、承認済みの登録用タイトルを確認してください。',
+    ブランド:'Amazonの商品ブランドと、登録用の正式ブランド名を確認してください。',
+    バリエーション:'Seller Centralで親SKU・子SKUの関係を確認し、商品マスターの親子構成と照合してください。'
+  };
   for (const row of detail.comparison || []) {
     parent.append(node('p',(row.match?'一致 ':'不一致 ')+row.field+' ／ Amazon '+(row.amazon || '未取得')+' ／ 登録情報 '+(row.expected || '未取得')));
+    if (!row.match && corrections[row.field]) parent.append(node('p',corrections[row.field],'muted'));
   }
   const urls=[detail.link,...(detail.links || []),...(detail.kind==='amazon' ?
     (detail.issues || []).flatMap(issue=>issue.reason?.match(/https:\/\/sellercentral\.amazon\.co\.jp\/hz\/approvalrequest\?[^\s<>]+/g) || []) : [])];
