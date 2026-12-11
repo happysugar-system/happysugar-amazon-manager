@@ -96,7 +96,7 @@ const heading=document.createElement('h3');heading.textContent='商品仕様の�
 const {data,error}=await db.from('listing_spec_confirmations').select('specs').eq('job_id',j.id).maybeSingle();
 if(error){form.textContent='確認情報取得失敗：'+error.message;return}
 const old=data?.specs||{},info=prep['自社商品情報']||{},controls={};
-const missing=new Set(prep['基本必須属性不足']||[]);const focused=prep['不足確認専用']===true;const noFields=!missing.size&&prep['梱包重量不足']!==true;
+const autoSpec=new Set(['number_of_boxes','batteries_required']);const missing=new Set((prep['基本必須属性不足']||[]).filter(key=>!autoSpec.has(key)));const focused=prep['不足確認専用']===true;const noFields=!missing.size&&prep['梱包重量不足']!==true;
 {const ref=document.createElement('p');ref.className='muted';const dim=prep['参考商品寸法'];const pilot=j.our_sku==='AK-GEN-2608-819'&&j.account_code==='Akaaka';ref.textContent=[dim?'登録元の参考寸法：'+dim+'（方向を確認）':pilot?'商品説明の参考寸法：約30×12cm':'',pilot?'競合梱包重量：550g（自社実測値ではありません）':'','参考値は自動入力しません。'].filter(Boolean).join('\n');ref.style.whiteSpace='pre-wrap';form.append(ref);}
 function field(key,label,value,options){const l=document.createElement('label');l.textContent=label;const el=document.createElement(options?'select':'input');if(options){for(const [v,t] of options){const o=document.createElement('option');o.value=v;o.textContent=t;el.append(o)}}else{el.type='text';el.maxLength=200}el.style.width='100%';el.required=false;el.value=String(old[key]??value??'');l.append(el);form.append(l);controls[key]=el;return el}
 const yesno=[['','選択してください'],['false','いいえ'],['true','はい']];
@@ -109,7 +109,6 @@ field('color','カラー（実際の色を入力）','');
 field('size','サイズ',info['サイズ']||'');
 }if(!prep['Node仕様確認']&&(prep['梱包重量不足']===undefined||missing.has('item_length_width_height')||missing.has('item_depth_width_height')))for(const [k,t] of [['length_cm',missing.has('item_depth_width_height')?'奥行':'長さ'],['width_cm','幅'],['height_cm','高さ']]){const el=field(k,t+'（cm）','');el.type='number';el.min='0.01';el.step='any';}
 if(prep['梱包重量不足']===true){const el=field('package_weight_g','梱包重量（g・自社実測）','');el.type='number';el.min='0.01';el.step='any';}if(!focused&&prep['梱包重量不足']===undefined){field('supplier_declared_dg_hz_regulation','危険物規制','',[['','選択してください'],['not_applicable','該当なし'],['requires_review','要確認']]);
-field('batteries_required','電池使用','',yesno);
 field('is_expiration_dated_product','使用期限のある商品','',yesno);
 field('prep_none_confirmed','納品準備は該当なし','',yesno);
 }if(!prep['Node仕様確認']&&prep['梱包重量不足']!==undefined){const other=[...missing].filter(k=>!['item_length_width_height','item_depth_width_height'].includes(k));if(other.length){const note=document.createElement('p');note.textContent='その他の不足属性（自動反映未対応・管理者確認）：'+other.join('、');form.append(note);}}if(prep['Node仕様確認']&&prep['入力項目定義']){
@@ -118,16 +117,15 @@ for(const [axis,value] of Object.entries(def.dimensions||{}))if(typeof value==='
  const p=document.createElement('p');p.textContent=({length:'長さ',width:'幅',height:'高さ',depth:'奥行',thickness:'厚さ'}[axis]||axis)+' '+value+'cm（取得済み）';form.append(p);
 }
 for(const d of def.fields||[]){
- if(controls[d.key])continue;
+ if(controls[d.key]||autoSpec.has(d.key))continue;
  const options=d.type==='boolean'?yesno:Array.isArray(d.enum)?[['','選択してください'],...d.enum.map((v,i)=>[String(v),d.enumNames?.[i]||String(v)])]:undefined;
  const el=field(d.key,d.label,'',options);
  if(!options&&(d.type==='number'||d.type==='integer')){el.type='number';el.step=d.type==='integer'?'1':'any';if(d.min!=null)el.min=d.min;if(d.max!=null)el.max=d.max;}
 }
 if(missing.has('item_weight')&&!controls.item_weight_g){const el=field('item_weight_g','商品重量（g・実測）','');el.type='number';el.min='0.01';el.step='any';}
 }else if(prep['Node仕様確認']){
-const inputs={material:'素材',department:'部門',included_components:'付属品',directions:'使用方法',specific_uses_for_product:'用途',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリー素材区分',size:'サイズ',color:'色',connector_type:'コネクターの種類',is_assembly_required:'組立が必要',is_electric:'電気を使用',contains_liquid_contents:'液体を含む',batteries_required:'電池が必要'};
-for(const [k,label] of Object.entries(inputs))if(missing.has(k))field(k,label,'',/^(is_|contains_|batteries_)/.test(k)?yesno:undefined);
-if(missing.has('number_of_boxes')){const el=field('number_of_boxes','梱包箱数（実数）','');el.type='number';el.min='1';el.step='1';}
+const inputs={material:'素材',department:'部門',included_components:'付属品',directions:'使用方法',specific_uses_for_product:'用途',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリー素材区分',size:'サイズ',color:'色',connector_type:'コネクターの種類',is_assembly_required:'組立が必要',is_electric:'電気を使用',contains_liquid_contents:'液体を含む'};
+for(const [k,label] of Object.entries(inputs))if(missing.has(k))field(k,label,'',/^(is_|contains_)/.test(k)?yesno:undefined);
 if(missing.has('item_weight')){const el=field('item_weight_g','商品重量（g・自社実測）','');el.type='number';el.min='0.01';el.step='any';}
 const names=[...missing];for(const [axis,label] of [['length','長さ'],['width','幅'],['height','高さ'],['depth','奥行'],['thickness','厚み']])if(names.some(k=>/^item_(length|depth|width|height|dimensions)/.test(k)&&k.split('_').includes(axis))){
 const el=field(axis+'_cm',label+'（cm・実測）','');el.type='number';el.min='0.01';el.step='any';}
