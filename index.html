@@ -145,7 +145,7 @@ function registrationView(j) {
   if (j.status === 'completed' || j.status === 'needs_review')
     return view('attention',3,'登録状況を要確認', actionGuidance(j));
   if (['processing','queued','aplus_pending'].includes(j.status) || isCheckQueued(j) ||
-      (progress?.phase && progress.phase !== 'finished'))
+      (submitted && progress?.phase && progress.phase !== 'finished'))
     return view('waiting',j.asin ? 4 : 1,progressLabel(j),'処理を進めています。');
   if (j.status === 'draft' && !j.asin && !cp.listing_attempted) {
     if (missingSpecs(prep) && (submitted || prep['不足確認専用'] === true))
