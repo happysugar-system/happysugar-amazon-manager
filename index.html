@@ -7,7 +7,7 @@ const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable
 const $=id=>document.getElementById(id), labels={draft:'準備中',ready:'登録待ち',queued:'受付済み',processing:'処理中',needs_review:'要確認',aplus_pending:'A+審査中',completed:'完了'};
 let jobs=[],generation=0,requests=new Set(),registrationRequests=new Map(),isAdmin=false,detailJobId=null,loadRunning=false;
 const phases={collecting:'商品情報・画像を取得中',pricing:'利益を計算中',supplementing:'不足項目を確認・補完中',amazon_validation:'Amazon登録前チェック中',registration_check:'承認内容を再チェック中'};
-const outcomes={incomplete:'要確認（仕様・画像・利益条件）',quantity_conflict:'要確認（販売数量）',set_changed:'要確認（セット構成が変更）',preview_rejected:'要確認（Amazon登録前チェック）',job_conflict:'要確認（重複候補）',sku_exists:'要確認（登録済みSKU）',jan_exists:'要確認（登録済みJAN）',review_required:'処理エラー（定期実行で再確認）',preview_receipt_unknown:'要確認（検証結果を確認できません）'};
+const outcomes={existing_linked:'既存ASINをマスター・リンクアップに反映',existing_aplus_approval:'既存商品・A+承認待ち',existing_identity_review:'要確認（既存商品の照合不一致）',incomplete:'要確認（仕様・画像・利益条件）',quantity_conflict:'要確認（販売数量）',set_changed:'要確認（セット構成が変更）',preview_rejected:'要確認（Amazon登録前チェック）',job_conflict:'要確認（重複候補）',sku_exists:'要確認（登録済みSKU）',jan_exists:'要確認（登録済みJAN）',review_required:'処理エラー（定期実行で再確認）',preview_receipt_unknown:'要確認（検証結果を確認できません）'};
 const stages={listing_wait:'Amazon登録結果・FBA情報を確認中',aplus:'A+登録処理中',aplus_review:'A+審査'};
 function progressLabel(j){
   const p=j.checkpoint?.node_progress;
@@ -22,13 +22,14 @@ function render(){const q=$('search').value.trim().toLowerCase();const rows=jobs
 
 function addRegistration(f,j){
 const p=j.checkpoint?.registration_proposal;
-if(!isAdmin||p?.node!==true||j.status!=='draft'||j.asin||!p?.preview_submission_id||p.confirmed!==false)return;
-const h=document.createElement('h3');h.textContent='本番登録準備完了';f.append(h);
-const n=document.createElement('p');n.textContent='Amazonプレビュー合格 / 登録価格 '+p.price+'円。登録依頼後、定期実行でAmazonへ送信します。';f.append(n);
+const aplus=p?.kind==='aplus_existing'&&j.status==='ready'&&j.asin&&j.asin===p.asin;
+if(!isAdmin||p?.node!==true||p.confirmed!==false||(!aplus&&(j.status!=='draft'||j.asin||!p?.preview_submission_id)))return;
+const h=document.createElement('h3');h.textContent=aplus?'既存商品のA+登録':'本番登録準備完了';f.append(h);
+const n=document.createElement('p');n.textContent=aplus?'既存ASIN '+j.asin+' にA+のみ登録します。':'Amazonプレビュー合格 / 登録価格 '+p.price+'円。登録依頼後、定期実行でAmazonへ送信します。';f.append(n);
 if(Array.isArray(p.children)&&p.children.length){const list=document.createElement('ul');for(const child of p.children){const item=document.createElement('li');item.textContent=child.label+'：'+child.price.toLocaleString('ja-JP')+'円';list.append(item)}f.append(list)}
 const approved=registrationRequests.get(j.id)===p.validated_at;
-const b=document.createElement('button');b.textContent=approved?'本番登録依頼済み':registrationRequests.has(j.id)?'最新の内容で再承認':'Amazon商品登録・A+登録を依頼';b.disabled=approved;f.append(b);
-b.onclick=async()=>{if(!confirm(p.children?.length?'表示された各子商品の価格で親子登録を依頼しますか？':'販売価格 '+p.price+'円で本番登録を依頼しますか？'))return;b.disabled=true;try{const payload={validated_at:p.validated_at,price:p.price};const table=db.from('listing_registration_requests');const {error}=registrationRequests.has(j.id)?await table.update(payload).eq('job_id',j.id).select('job_id').single():await table.insert({job_id:j.id,...payload});if(error){n.textContent='依頼失敗：'+error.message;b.disabled=false;return}registrationRequests.set(j.id,p.validated_at);b.textContent='本番登録依頼済み';n.textContent='受付完了。登録依頼を受け付けました。この画面で進捗を確認できます。';render()}catch(e){n.textContent=String(e);b.disabled=false}};
+const b=document.createElement('button');b.textContent=approved?'本番登録依頼済み':registrationRequests.has(j.id)?'最新の内容で再承認':aplus?'A+登録のみ承認':'Amazon商品登録・A+登録を依頼';b.disabled=approved;f.append(b);
+b.onclick=async()=>{if(!confirm(aplus?'既存ASINのA+登録を承認しますか？':p.children?.length?'表示された各子商品の価格で親子登録を依頼しますか？':'販売価格 '+p.price+'円で本番登録を依頼しますか？'))return;b.disabled=true;try{const payload={validated_at:p.validated_at,price:p.price};const table=db.from('listing_registration_requests');const {error}=registrationRequests.has(j.id)?await table.update(payload).eq('job_id',j.id).select('job_id').single():await table.insert({job_id:j.id,...payload});if(error){n.textContent='依頼失敗：'+error.message;b.disabled=false;return}registrationRequests.set(j.id,p.validated_at);b.textContent='本番登録依頼済み';n.textContent='受付完了。登録依頼を受け付けました。この画面で進捗を確認できます。';render()}catch(e){n.textContent=String(e);b.disabled=false}};
 }
 async function addSpecs(f,j,prep){
 const form=document.createElement('form');f.append(form);
