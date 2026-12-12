@@ -910,6 +910,7 @@ function renderCatalogDetail(parent,record) {
     const button=node('button','検索キーワードだけを更新');
     const result=node('p','','muted');
     result.setAttribute('role','status');
+    const sourceLinks=node('p','','muted');
     const ai=node('button','AIでキーワード候補を作成');
     ai.type='button';
     let draftTimer,closeKeywordPopup=null,startedAt=0;
@@ -920,10 +921,17 @@ function renderCatalogDetail(parent,record) {
       if(!form.isConnected){finishKeywordPopup();return;}
       try{
         const {data,error}=await db.from('oem_amazon_keyword_drafts')
-          .select('status,keywords,source_state,source_checked_at,origin,last_error')
+          .select('status,keywords,source_state,source_checked_at,source_refs,origin,last_error')
           .eq('account_code',record.account_code).eq('amazon_sku',record.amazon_sku).eq('asin',record.asin).maybeSingle();
         if(error)throw error;
         if(!form.isConnected){finishKeywordPopup();return;}
+        sourceLinks.replaceChildren();
+        for(const ref of data?.source_refs || []){
+          if(!/^[\w-]+$/.test(ref.book) || !Number.isInteger(ref.row))continue;
+          const link=node('a','外注シートの元データ');
+          link.href='https://docs.google.com/spreadsheets/d/'+ref.book+'/edit#range='+encodeURIComponent('作業一覧!A'+ref.row);
+          link.target='_blank';link.rel='noopener noreferrer';sourceLinks.append(link,node('span',' '));
+        }
         const fresh=data?.source_checked_at && Date.now()-Date.parse(data.source_checked_at)<86400000;
         ai.hidden=!(data?.source_state==='absent' && fresh) || data?.status==='ready';
         if(data?.status==='ready'){
@@ -938,6 +946,7 @@ function renderCatalogDetail(parent,record) {
           if(startedAt && Date.now()-startedAt>300000)finishKeywordPopup('処理が続いています。結果はこの入力欄に自動反映されます。');
           draftTimer=setTimeout(checkDraft,2500);
         }else{
+          if(!data || data.source_state==='unavailable')draftTimer=setTimeout(checkDraft,30000);
           finishKeywordPopup(data?.last_error,data?.status==='failed');
           ai.disabled=false;
           result.textContent=data?.last_error || (ai.hidden?'外注情報をバックグラウンドで確認しています。':'外注シートに検索キーワードがありません。AI生成または手入力できます。');
@@ -957,7 +966,7 @@ function renderCatalogDetail(parent,record) {
         await checkDraft();
       }catch(error){finishKeywordPopup(error.message || '生成を開始できませんでした。',true);ai.disabled=false;}
     };
-    form.append(label,ai,button,result);
+    form.append(label,ai,button,result,sourceLinks);
     queueMicrotask(checkDraft);
     form.onsubmit=async event=>{
       event.preventDefault();button.disabled=true;
