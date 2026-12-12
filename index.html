@@ -282,7 +282,7 @@ function filterCard(label, total, filter, value, className = '') {
   card.dataset.filter = filter;
   card.dataset.value = value;
   card.setAttribute('aria-pressed', String((filter === 'status' ? activeTab : $(filter).value) === value));
-  card.append(node('span', label), node('strong', total + ' 件'));
+  card.append(node('span', label), node('strong',typeof total==='number' ? total+' 件' : total));
   card.onclick = () => {
     if (filter === 'status') activeTab = value;
     else $(filter).value = value;
@@ -297,7 +297,7 @@ const reviewGroups = {
   text:'タイトル・文章不足',specs:'商品仕様・数量',variation:'バリエーション',
   cost:'原価・FBA料金',identity:'既存商品照合',amazon:'Amazonエラー',other:'その他'
 };
-let reviewGroup='all', catalogRows=[], catalogStats=[], catalogTimes=[], catalogLoadedAt=0, catalogLoading=false;
+let reviewGroup='all', reviewLimit=60, reviewListKey='', catalogRows=[], catalogStats=[], catalogTimes=[], catalogLoadedAt=0, catalogLoading=false;
 function amazonKey(value) {
   return JSON.stringify([value.account_code,value.amazon_sku || value.our_sku]);
 }
@@ -406,8 +406,12 @@ function render() {
   }
   $('stateCards').replaceChildren(
     ...Object.entries(groups).map(([key,label]) => filterCard(label, totals[key], 'status', key, key)));
-  $('storeCards').replaceChildren(filterCard('全店舗', rows.length, 'store', ''),
-    ...[...storeStyles].map(([code,style]) => filterCard(code, rows.filter(({job})=>job.account_code===code).length,'store',code,style)));
+  const storeCount=code=>{
+    const sku=catalogStats.find(row=>row.account_code===code)?.sku_count;
+    return sku==null?'SKU未取得':sku+' SKU';
+  };
+  $('storeCards').replaceChildren(filterCard('全店舗', storeCount('ALL'), 'store', ''),
+    ...[...storeStyles].map(([code,style]) => filterCard(code,storeCount(code),'store',code,style)));
   const sub=$('attentionFilters');
   sub.hidden=activeTab!=='attention';
   if (!sub.hidden) {
@@ -426,13 +430,16 @@ function render() {
     [job.title,job.our_sku,job.amazon_sku,job.asin].some(value => String(value || '').toLowerCase().includes(query)));
   const order = Object.keys(groups);
   visible.sort((a,b) => order.indexOf(a.view.group) - order.indexOf(b.view.group));
-  $('count').textContent = visible.length + '件表示 / ' + rows.length + '商品';
+  const reviewKey=JSON.stringify([activeTab,$('store').value,reviewGroup,query]);
+  if (reviewKey!==reviewListKey) {reviewListKey=reviewKey;reviewLimit=60;}
+  const page = activeTab==='attention' ? visible.slice(0,reviewLimit) : visible;
+  $('count').textContent=page.length+'件表示 ／ 該当 '+visible.length+'件';
   const items = $('items');
   const focusedPrice = document.activeElement?.closest?.('form[data-inline-job]');
   if (activeTab === 'draft' && focusedPrice?.isConnected && visible.some(({job})=>job.id===focusedPrice.dataset.inlineJob)) return;
   items.replaceChildren();
   if (!visible.length) items.append(node('p','条件に一致する商品がありません。','muted'));
-  for (const {job:j,view:v} of visible) {
+  for (const {job:j,view:v} of page) {
     const row = node('article','','item');
     const left = node('div','','item-copy'), actions = node('div','','item-action');
     const meta = node('div','','badges');
@@ -457,6 +464,10 @@ function render() {
     } else if (v.group === 'attention') actions.append(button);
     row.append(left,actions);
     items.append(row);
+  }
+  if (page.length<visible.length) {
+    const more=node('button','さらに表示');
+    more.type='button';more.onclick=()=>{reviewLimit+=60;render();};items.append(more);
   }
   if (active.filter || active.jobId) {
     const candidates = document.querySelectorAll('button[data-filter],button[data-job-id]');
