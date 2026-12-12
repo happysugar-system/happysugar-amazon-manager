@@ -1164,6 +1164,12 @@ function specDefinitions(prep) {
     definitions.set('selling_quantity',{key:'selling_quantity',label:'販売数量',type:'integer',min:1,max:Number.MAX_SAFE_INTEGER});
   if (prep['梱包重量不足'] === true)
     definitions.set('package_weight_g',{key:'package_weight_g',label:'梱包重量（g・実測）',type:'number',min:.01});
+  if (missing.has('item_package_dimensions')) {
+    for (const [axis,label] of [['length','長さ'],['width','幅'],['height','高さ']]) {
+      const key='package_'+axis+'_cm';
+      if (!definitions.has(key)) definitions.set(key,{key,label:'梱包時の'+label+'（cm・実測）',type:'number',min:.01});
+    }
+  }
   if (missing.has('item_weight'))
     definitions.set('item_weight_g',{key:'item_weight_g',label:'商品重量（g・実測）',type:'number',min:.01});
   const legacy = {size:'サイズ',color:'カラー',material:'素材',department:'部門',included_components:'付属品',
