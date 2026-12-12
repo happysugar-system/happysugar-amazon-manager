@@ -167,6 +167,11 @@ function priceApproved(j) {
     registrationRequests.get(j.id) === proposal.validated_at);
 }
 
+function previewMissing(prep) {
+  const result=prep?.['Amazonプレビュー']?.result;
+  if(result?.status!=='INVALID')return [];
+  return (result.issues || []).filter(i=>i.severity==='ERROR' && (i.categories || []).includes('MISSING_ATTRIBUTE'));
+}
 function missingSpecs(prep) {
   return Boolean(prep && ((prep['基本必須属性不足'] || []).length || prep['梱包重量不足'] === true || prep['販売数量確認'] === true));
 }
@@ -211,6 +216,9 @@ function registrationView(j) {
     return view('waiting',j.asin ? 4 : 1,aplusLabel(j) || progressLabel(j),
       j.aplus_status === 'SUBMITTED' ? 'Amazonの審査結果を待っています。' : '処理を進めています。');
   if (j.status === 'draft' && !j.asin && !cp.listing_attempted) {
+    const missingPreview=previewMissing(prep);
+    if (missingPreview.length && !missingSpecs(prep) && !cp.node_preflight_resume && !cp.node_preparation_next_at)
+      return view('attention',1,'Amazon必須項目不足',missingPreview.map(i=>i.message).join(' ／ '),'詳細を見る');
     if (cp.node_preflight_resume || cp.node_preparation_next_at)
       return view('preparing',0,'登録準備中','次回の自動処理を待っています。');
     if (missingSpecs(prep))
@@ -311,7 +319,7 @@ function reviewCategories(job) {
     const message=[job.last_error,cp.node_progress?.outcome].join(' ');
     if (detail?.kind==='research' || /原価|FBA手数料|利益率/.test(message)) keys.add('cost');
     if (detail?.kind==='identity' || /既存商品|重複/.test(message)) keys.add('identity');
-    if (detail?.kind==='quantity' || missingSpecs(cp.preparation_result)) keys.add('specs');
+    if (detail?.kind==='quantity' || missingSpecs(cp.preparation_result) || previewMissing(cp.preparation_result).length) keys.add('specs');
     if (detail?.kind==='amazon' || /preview_rejected/.test(message)) keys.add('amazon');
     if (/A\+/.test(message) || job.aplus_status==='REJECTED') keys.add('aplus');
     if (imageLabel(job) || /画像/.test(message)) keys.add('images');
