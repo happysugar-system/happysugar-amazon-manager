@@ -1477,6 +1477,15 @@ async function addConfirmation(parent,j,prep,inline = false) {
           specs.append(node('p','候補は入力例です。実際の商品に合う内容を選択・修正してください。','muted'));
         }
       }
+      const referenceCandidates=(d.competitorCandidates || []).filter(v=>typeof v==='string' && (!choices || choices.some(([value])=>value===v)));
+      if(referenceCandidates.length){
+        const picker=node('select');
+        picker.setAttribute('aria-label',d.label+'の競合参考候補');
+        picker.append(new Option('競合商品の参考値から選ぶ',''),...referenceCandidates.map(v=>new Option(v+(knownDimension?' cm':''),v)));
+        picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
+        label.insertBefore(picker,input);
+        specs.append(node('p','競合商品の参考情報です。自社商品と同じ仕様であることを確認して選択してください。','muted'));
+      }
       if (reasons[d.key]) specs.append(node('p',reasons[d.key],'error'));
       if (d.amazonUnit && d.amazonUnit !== 'centimeters')
         specs.append(node('p','Amazonの定義に合う単位へ自動換算します。','muted'));
