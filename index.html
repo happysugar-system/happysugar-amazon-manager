@@ -1367,10 +1367,22 @@ async function addConfirmation(parent,j,prep,inline = false) {
       if (!choices && input.type==='text') {
         const title=String(j.title || '');
         const petToy=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title);
-        const suggestions=petToy ? ({
+        const common={
+          color:['ブラック','ホワイト','グレー','ベージュ','ブラウン','透明','ブルー','ピンク','グリーン','レッド'],
+          material:['プラスチック','ABS樹脂','ポリプロピレン','シリコーン','ステンレス','鉄','アルミニウム','木材','綿','ポリエステル','ナイロン','ゴム'],
+          included_components:['本体のみ','本体・取扱説明書','本体・付属品'],
+          department:['ユニセックス','メンズ','レディース','キッズ'],
+          size:['S','M','L','XL','フリーサイズ'],
+          specific_uses_for_product:/収納|ケース|ボックス|ラック/.test(title)?['収納','整理整頓','小物保管']:/スタンド|ホルダー/.test(title)?['展示','収納','保持']: /掃除|ブラシ|クリーナー/.test(title)?['清掃','お手入れ']:[],
+          directions:/収納|ケース|ボックス/.test(title)?['収納する物を本体に入れて使用する']:/スタンド|ホルダー/.test(title)?['安定した場所に設置して使用する']:[]
+        };
+        const pet=petToy?({
           specific_uses_for_product:['噛む遊び','引っ張りっこ','持ってこい遊び','犬とのコミュニケーション'],
           directions:['飼い主の監督のもとで犬のおもちゃとして使用する','犬と引っ張りっこをして遊ぶ','投げて持ってこい遊びに使用する']
-        }[d.key] || []) : [];
+        }[d.key] || []):[];
+        const info=prep['自社商品情報'] || {};
+        const known={color:info['色'],size:info['サイズ'],material:info['素材']}[d.key];
+        const suggestions=[...new Set([input.value,known,...pet,...(common[d.key] || [])].filter(v=>typeof v==='string' && v.trim()))];
         if(suggestions.length){
           const picker=node('select');
           picker.setAttribute('aria-label',(friendlyLabels[d.key] || d.label)+'の入力候補');
