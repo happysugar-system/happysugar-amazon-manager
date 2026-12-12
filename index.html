@@ -144,18 +144,35 @@ function progressLabel(j){
 }
 const stateLabel=j=>registrationRequests.get(j.id)===j.checkpoint?.registration_proposal?.validated_at&&registrationRequests.has(j.id)&&j.status==='draft'?'本番登録依頼済み':j.status==='draft'&&j.checkpoint?.registration_proposal?.preview_submission_id?'本番登録準備完了':j.aplus_status==='APPROVED'?'A+承認済み':j.status==='draft'&&j.checkpoint?.preparation_result?'準備確認済み':requests.has(j.id)&&j.status==='draft'?'準備依頼済み':labels[j.status]||j.status;
 function msg(s=''){ $('message').textContent=s; }
+const pendingOperations=new Map();
 async function operationRpc(name,args){
- const labels={request_oem_master_refresh:'商品マスターの取得を受け付けています',request_oem_amazon_keywords:'検索キーワードの更新を受け付けています',request_oem_amazon_aplus:'A+登録を受け付けています',request_oem_retirement:'終売処理を受け付けています',resolve_oem_product_type:'商品タイプの確認を受け付けています'};
- if(name==='request_oem_keyword_draft')return db.rpc(name,args);
- const close=operationPopup(labels[name] || '変更内容を送信しています');
- try{return await db.rpc(name,args)}finally{close()}
+ const key=name+JSON.stringify(args);
+ if(pendingOperations.has(key))return pendingOperations.get(key);
+ const task=(async()=>{
+   const close=operationPopup('変更内容を送信しています');
+   try {
+     const response=await db.rpc(name,args);
+     close(response.error ? response.error.message : '受付が完了しました。処理結果は商品詳細で確認できます。',!!response.error);
+     return response;
+   } catch(error){close('通信結果を確認できません。商品詳細で状態を確認してください。',true);throw error;}
+ })();
+ pendingOperations.set(key,task);
+ try{return await task;}finally{pendingOperations.delete(key);}
 }
 function operationPopup(message){
-  const d=document.createElement('dialog');d.style.cssText='width:min(340px,calc(100% - 32px));padding:24px;text-align:center;border:1px solid #cbdad4;border-radius:16px';
-  const p=document.createElement('p');p.textContent=message;p.setAttribute('role','status');
-  const hint=document.createElement('p');hint.textContent='しばらくお待ちください。';
-  const spinner=document.createElement('div');spinner.style.cssText='width:32px;height:32px;border:4px solid #dce8e2;border-top-color:#176b52;border-radius:50%;margin:0 auto 16px;animation:oemSpin .8s linear infinite';d.append(spinner,p,hint);document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
-  return ()=>{if(d.open)d.close();d.remove()};
+  const d=document.createElement('dialog');
+  d.style.cssText='width:min(340px,calc(100% - 32px));padding:24px;text-align:center;border:1px solid #cbdad4;border-radius:16px';
+  const p=node('p',message);p.setAttribute('role','status');
+  const spinner=node('div');spinner.style.cssText='width:32px;height:32px;border:4px solid #dce8e2;border-top-color:#176b52;border-radius:50%;margin:0 auto 16px;animation:oemSpin .8s linear infinite';
+  const dismiss=node('button','閉じる');dismiss.type='button';
+  const remove=()=>{if(d.open)d.close();d.remove();};
+  dismiss.onclick=remove;
+  d.append(spinner,p,dismiss);document.body.append(d);d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
+  return (message,error=false)=>{
+    if(!message){remove();return;}
+    spinner.remove();p.textContent=message;p.className=error?'error':'';
+    if(!error)setTimeout(remove,1600);
+  };
 }
 
 
@@ -895,41 +912,50 @@ function renderCatalogDetail(parent,record) {
     result.setAttribute('role','status');
     const ai=node('button','AIでキーワード候補を作成');
     ai.type='button';
-    let draftTimer;
+    let draftTimer,closeKeywordPopup=null,startedAt=0;
+    const finishKeywordPopup=(message,error=false)=>{closeKeywordPopup?.(message,error);closeKeywordPopup=null;};
+    ai.hidden=true;
     const checkDraft=async()=>{
       clearTimeout(draftTimer);
-      if (!form.isConnected) return;
-      const {data,error}=await db.from('oem_amazon_keyword_drafts').select('status,keywords')
-        .eq('account_code',record.account_code).eq('amazon_sku',record.amazon_sku).eq('asin',record.asin).maybeSingle();
-      if (!form.isConnected || error) {finishKeywordPopup();return;}
-      if (data?.status==='ready') {
-        finishKeywordPopup();
-        if (!input.value.trim()) input.value=data.keywords;
-        result.textContent='候補を確認・編集してから更新してください。';
-        ai.disabled=false;
-      } else if (['queued','drafting'].includes(data?.status)) {
-        finishKeywordPopup();
-        result.textContent='生成を受け付けました。現在は次回同期で処理されます。';
-        ai.disabled=true;
-        draftTimer=setTimeout(checkDraft,30000);
-      } else if (data?.status==='failed') {
-        finishKeywordPopup();
-        result.textContent='AI候補を作成できませんでした。手入力でも更新できます。';
-        ai.disabled=false;
+      if(!form.isConnected){finishKeywordPopup();return;}
+      try{
+        const {data,error}=await db.from('oem_amazon_keyword_drafts')
+          .select('status,keywords,source_state,source_checked_at,origin,last_error')
+          .eq('account_code',record.account_code).eq('amazon_sku',record.amazon_sku).eq('asin',record.asin).maybeSingle();
+        if(error)throw error;
+        if(!form.isConnected){finishKeywordPopup();return;}
+        const fresh=data?.source_checked_at && Date.now()-Date.parse(data.source_checked_at)<86400000;
+        ai.hidden=!(data?.source_state==='absent' && fresh) || data?.status==='ready';
+        if(data?.status==='ready'){
+          if(!input.value.trim())input.value=data.keywords || '';
+          finishKeywordPopup();
+          result.textContent=data.origin==='spreadsheet'?'外注シートの検索キーワードを取得しました。確認して更新できます。':
+            data.origin==='amazon'?'Amazonに登録済みの検索キーワードを確認しました。':'生成が完了しました。確認して更新できます。';
+          if(data.origin==='amazon')button.disabled=true;
+        }else if(['queued','drafting'].includes(data?.status)){
+          ai.disabled=true;
+          result.textContent='キーワードを生成中です。しばらくお待ちください。';
+          if(startedAt && Date.now()-startedAt>300000)finishKeywordPopup('処理が続いています。結果はこの入力欄に自動反映されます。');
+          draftTimer=setTimeout(checkDraft,2500);
+        }else{
+          finishKeywordPopup(data?.last_error,data?.status==='failed');
+          ai.disabled=false;
+          result.textContent=data?.last_error || (ai.hidden?'外注情報をバックグラウンドで確認しています。':'外注シートに検索キーワードがありません。AI生成または手入力できます。');
+        }
+      }catch{
+        finishKeywordPopup('取得に失敗しました。通信状態を確認してください。',true);
+        result.textContent='候補の状態を取得できませんでした。';ai.disabled=false;
       }
     };
-    let closeKeywordPopup=null;
-    const finishKeywordPopup=()=>{closeKeywordPopup?.();closeKeywordPopup=null;};
     ai.onclick=async()=>{
-      closeKeywordPopup=operationPopup('キーワード候補を取得・作成しています');
-      ai.disabled=true;
-      try {
-        const {error}=await operationRpc('request_oem_keyword_draft',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
-        if (error) {finishKeywordPopup();result.textContent=error.message;ai.disabled=false;return;}
+      if(ai.disabled)return;
+      ai.disabled=true;startedAt=Date.now();
+      closeKeywordPopup=operationPopup('キーワードを生成中です。しばらくお待ちください。');
+      try{
+        const {error}=await db.rpc('request_oem_keyword_draft',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
+        if(error)throw error;
         await checkDraft();
-      } catch {
-        finishKeywordPopup();result.textContent='候補を予約できませんでした。';ai.disabled=false;
-      }
+      }catch(error){finishKeywordPopup(error.message || '生成を開始できませんでした。',true);ai.disabled=false;}
     };
     form.append(label,ai,button,result);
     queueMicrotask(checkDraft);
@@ -1029,7 +1055,7 @@ function renderDisposition(parent,j) {
     submit.disabled = true;
     for (const button of buttons) button.disabled = true;
     try {
-      const {error} = await db.rpc('set_oem_registration_disposition',{
+      const {error} = await operationRpc('set_oem_registration_disposition',{
         target_job:j.id,expected_updated_at:j.updated_at,action,
         reason_code:action==='rejected' ? reasons.value : null,note:note.disabled ? null : note.value.trim()
       });
@@ -1475,14 +1501,14 @@ async function addConfirmation(parent,j,prep,inline = false) {
     try {
       let response;
       if (resolution) {
-        response = await db.rpc('save_oem_quantity_review',{target_job:j.id,expected_updated_at:j.updated_at,
+        response = await operationRpc('save_oem_quantity_review',{target_job:j.id,expected_updated_at:j.updated_at,
           attributes:payload.attributes,...resolution(),
           safety_document:safetyInput?.input ? 'amazon_ptd' : null,safety_evidence:safetyInput?.input?.value || null});
       } else if (correction) {
-        response = await db.rpc('save_oem_review',{target_job:j.id,expected_updated_at:j.updated_at,
+        response = await operationRpc('save_oem_review',{target_job:j.id,expected_updated_at:j.updated_at,
           attributes:payload.attributes,safety_document:safetyInput?.input ? 'amazon_ptd' : null,
           safety_evidence:safetyInput?.input?.value || null,external_resolution:externalNote?.value.trim() || null});
-      } else response = await db.rpc('confirm_oem_listing',payload);
+      } else response = await operationRpc('confirm_oem_listing',payload);
       const {error} = response;
       if (error) {
         result.textContent = error.message;
@@ -1531,7 +1557,7 @@ async function refresh(){
   loadRunning=true;
   try{await load()}finally{loadRunning=false}
 }
-$('refresh').onclick=async()=>{if(loadRunning)return;const close=operationPopup('最新情報を取得しています');$('refresh').disabled=true;try{await refresh()}finally{close();$('refresh').disabled=false}};
+$('refresh').onclick=async()=>{if(loadRunning)return;const close=operationPopup('最新情報を取得しています');$('refresh').disabled=true;try{await refresh();close('最新情報を取得しました。')}catch{close('取得に失敗しました。再度お試しください。',true)}finally{$('refresh').disabled=false}};
 $('detail').addEventListener('close',()=>{detailJobId=null;if(detailScroll!=null){window.scrollTo(0,detailScroll);detailScroll=null;}saveView();});
 window.addEventListener('pagehide',saveView);
 let scrollSave;
