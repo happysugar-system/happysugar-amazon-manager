@@ -293,7 +293,7 @@ function filterCard(label, total, filter, value, className = '') {
 }
 
 const reviewGroups = {
-  all:'すべて',keywords:'検索キーワード不足',aplus:'A+未登録・不備',images:'画像不足',
+  all:'すべて',registration_work:'新規登録作業',master_identity:'商品マスター照合',page_improvement:'既存商品ページ改善',keywords:'検索キーワード不足',aplus:'A+未登録・不備',images:'画像不足',
   text:'タイトル・文章不足',specs:'商品仕様・数量',variation:'バリエーション',
   cost:'原価・FBA料金',identity:'既存商品照合',amazon:'Amazonエラー',other:'その他'
 };
@@ -314,6 +314,9 @@ function reviewCategories(job) {
     if (imageLabel(job) || /画像/.test(message)) keys.add('images');
     if (/バリエーション|親子/.test(message) || cp.registration_proposal?.kind==='variation') keys.add('variation');
   }
+  if (!job._catalogOnly) keys.add('registration_work');
+  if ((job._catalog?.findings ?? []).some(item=>item.category==='identity')) keys.add('master_identity');
+  if ((job._catalog?.findings ?? []).some(item=>['keywords','aplus','images','text'].includes(item.category))) keys.add('page_improvement');
   if (!keys.size) keys.add('other');
   return keys;
 }
@@ -398,6 +401,12 @@ function render() {
   const allCompleted=activeRows.filter(({view})=>view.group==='completed').length;
   $('totals').textContent='アプリの登録作業 '+workRows.length+'件 ／ 未完了 '+(activeRows.length-allCompleted)+'件 ／ 申請可能 '+
     activeRows.filter(({view})=>view.group==='draft').length+'件 ／ 完了率 '+(activeRows.length ? (100*allCompleted/activeRows.length).toFixed(1) : '0')+'%';
+  const scopedWork=workRows.filter(({job})=>!$('store').value || job.account_code===$('store').value);
+  const scopedCatalog=catalogRows.filter(row=>!$('store').value || row.account_code===$('store').value);
+  const catalogCount=categories=>scopedCatalog.filter(row=>(row.findings ?? []).some(f=>categories.includes(f.category))).length;
+  $('totals').textContent+=' ／ 登録作業の要確認 '+scopedWork.filter(({view})=>view.group==='attention').length+
+    '件 ／ 商品マスター照合 '+catalogCount(['identity'])+'件 ／ 既存商品ページ改善 '+catalogCount(['keywords','aplus','images','text'])+
+    '件 ／ Amazon仕様・エラー '+catalogCount(['specs','variation','amazon'])+'件（分類間の重複あり）';
   const prep=$('prepCount');
   prep.textContent='準備中 '+totals.preparing+'件';
   prep.setAttribute('aria-pressed',String(activeTab==='preparing'));
