@@ -1360,9 +1360,26 @@ async function addConfirmation(parent,j,prep,inline = false) {
       }
       const knownDimension = /^(length|width|height|depth|thickness)_cm$/.exec(d.key)?.[1];
       input.value = String(saved[d.key] ?? prep['入力項目定義']?.dimensions?.[knownDimension] ?? d.value ?? '');
-      const label = node('label',d.label);
+      const friendlyLabels={specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
+      const label = node('label',friendlyLabels[d.key] || d.label);
       label.append(input);
       specs.append(label);
+      if (!choices && input.type==='text') {
+        const title=String(j.title || '');
+        const petToy=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title);
+        const suggestions=petToy ? ({
+          specific_uses_for_product:['噛む遊び','引っ張りっこ','持ってこい遊び','犬とのコミュニケーション'],
+          directions:['飼い主の監督のもとで犬のおもちゃとして使用する','犬と引っ張りっこをして遊ぶ','投げて持ってこい遊びに使用する']
+        }[d.key] || []) : [];
+        if(suggestions.length){
+          const picker=node('select');
+          picker.setAttribute('aria-label',(friendlyLabels[d.key] || d.label)+'の入力候補');
+          picker.append(new Option('入力候補から選ぶ（任意）',''),...suggestions.map(v=>new Option(v,v)));
+          picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
+          label.insertBefore(picker,input);
+          specs.append(node('p','候補は入力例です。実際の商品に合う内容を選択・修正してください。','muted'));
+        }
+      }
       if (reasons[d.key]) specs.append(node('p',reasons[d.key],'error'));
       if (d.amazonUnit && d.amazonUnit !== 'centimeters')
         specs.append(node('p','Amazonの定義に合う単位へ自動換算します。','muted'));
