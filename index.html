@@ -593,7 +593,7 @@ const retirementLabels={all:'すべて',buyable:'販売中',out_of_stock:'在庫
   processing:'終売処理中',retired:'終売済み',error:'終売処理エラー'};
 const retirementSelection=new Map();
 let retirementBlockedKeys=new Set(), retirementFilter='all', retirementPage=0, retirementGeneration=0;
-const retirementFields='account_code,amazon_sku,our_sku,asin,title,parentage,sale_state,retirement_status,retirement_mode,retirement_details,retirement_due_at,master_retirement_hold';
+const retirementFields='main_image_url,account_code,amazon_sku,our_sku,asin,title,parentage,sale_state,retirement_status,retirement_mode,retirement_details,retirement_due_at,master_retirement_hold';
 function toggleRetirement(row,selected) {
   const key=amazonKey(row);
   if (selected) retirementSelection.set(key,row); else retirementSelection.delete(key);
@@ -638,9 +638,12 @@ function retirementProduct(row, title) {
   const matches=jobs.filter(j=>j.account_code===row.account_code && ((row.amazon_sku && j.amazon_sku===row.amazon_sku) || (row.our_sku && j.our_sku===row.our_sku)) && (!row.asin || !j.asin || j.asin===row.asin));
   const job=matches.length===1?matches[0]:null;
   const header=node('div','','retirement-product');
-  const image=job && thumbnail(job);
-  if(image) header.append(image);
-  else header.append(node('span','画像未取得','retirement-no-image'));
+  const fallback=()=> (job && thumbnail(job)) || node('span','画像未取得','retirement-no-image');
+  if(typeof row.main_image_url==='string' && /^https:\/\//i.test(row.main_image_url)){
+    const image=node('img','','thumbnail');image.src=row.main_image_url;image.loading='lazy';image.alt='商品写真';image.referrerPolicy='no-referrer';
+    image.onerror=()=>image.replaceWith(fallback());
+    image.onclick=()=>window.open(image.src,'_blank','noopener,noreferrer');image.style.cursor='zoom-in';header.append(image);
+  } else header.append(fallback());
   const copy=node('div','','retirement-copy');
   const name=node('h3',title || job?.title || row.our_sku || row.amazon_sku);
   if (/^[A-Z0-9]{10}$/.test(row.asin || '')) {
@@ -780,9 +783,20 @@ async function loadMasterRetirements() {
     };
     panel.append(approve,result);
   }
-  for (const row of page.data || []) {
+  const imageRows=new Map();
+  const pageRows=page.data || [];
+  for(const store of new Set(pageRows.map(row=>row.account_code))){
+    const skus=[...new Set(pageRows.filter(row=>row.account_code===store).map(row=>row.amazon_sku).filter(Boolean))];
+    if(!skus.length)continue;
+    const {data}=await db.from('oem_amazon_listings').select('account_code,amazon_sku,asin,title,main_image_url').eq('account_code',store).in('amazon_sku',skus);
+    for(const item of data || [])imageRows.set(JSON.stringify([item.account_code,item.amazon_sku]),item);
+  }
+  if(generation!==masterRetireGeneration || panel.hidden || !activeUserId)return;
+  for (const row of pageRows) {
     const article=node('article');
-    article.append(retirementProduct(row),node('p',[row.account_code,row.amazon_sku,row.asin,masterRetireLabels[row.classification]].filter(Boolean).join(' ／ ')),
+    const item=imageRows.get(JSON.stringify([row.account_code,row.amazon_sku]));
+    const matched=item && row.asin && item.asin===row.asin ? item : null;
+    article.append(retirementProduct({...row,main_image_url:matched?.main_image_url},matched?.title),node('p',[row.account_code,row.amazon_sku,row.asin,masterRetireLabels[row.classification]].filter(Boolean).join(' ／ ')),
       node('p',row.reason || '', 'muted'));
     if (row.approved_at) article.append(node('p','承認済み '+new Date(row.approved_at).toLocaleString('ja-JP')));
     else if (isAdmin && ['immediate','sell_through'].includes(row.classification)) {
