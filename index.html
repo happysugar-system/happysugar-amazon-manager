@@ -1033,29 +1033,25 @@ function repairGuidance(job,review) {
   return '登録元の画像・タイトル・文章、またはエラーに示された必須情報を修正し、確認OKの状態にしてから修正箇所を入力してください。';
 }
 function addSafetyReview(parent,safety) {
-  parent.append(node('h3','危険物の個別確認'));
-  for (const item of safety?.evidence || []) parent.append(node('p',item.field+'の「'+item.term+'」 ／ '+item.context));
-  parent.append(node('p','販売商品と同梱品の材質・成分、液体や溶剤の付属、電池の有無を仕入先資料またはAmazonの分類結果と照合してください。'));
-  const help=node('a','Seller Centralで危険物の確認方法を調べる');
-  help.href='https://sellercentral.amazon.co.jp/help/hub/search?query='+encodeURIComponent('FBA 危険物 SDS');
-  help.target='_blank';help.rel='noopener noreferrer';parent.append(help);
-  if (!safety?.supported) {
-    parent.append(node('p','商品タイプの定義または電池情報を確認中です。分類が未確定の場合はSeller Centralで分類に必要な資料を確認してください。'));
+  if (safety?.documentsRequired) {
+    const help=node('a','Seller Centralで危険物関連書類を提出');
+    help.href='https://sellercentral.amazon.co.jp/help/hub/reference/external/G201367210';
+    help.target='_blank';help.rel='noopener noreferrer';parent.append(help);
     return {blocked:true};
   }
-  const document=node('select');document.required=true;
-  document.append(new Option('確認資料を選択してください',''),new Option('安全データシート（SDS）','sds'),
-    new Option('メーカー・仕入先の製品仕様書','manufacturer'),new Option('Amazonの危険物分類結果','amazon'));
-  const source=node('label','確認に使用した資料');
-  source.append(document);
-  const evidence=node('textarea');evidence.required=true;evidence.minLength=10;evidence.maxLength=1000;
-  const memo=node('label','資料名・版または参照先と、材質・成分・同梱品の確認結果');
-  memo.append(evidence);
-  const confirmed=node('input');confirmed.type='checkbox';confirmed.required=true;
-  const confirmLabel=node('label','資料と実物を照合し、電池を含まず、危険物の規制対象外であることを確認しました');
-  confirmLabel.prepend(confirmed);
-  parent.append(source,memo,confirmLabel);
-  return {document,evidence};
+  if (!safety?.supported || !safety.options?.length) {
+    parent.append(node('p','Amazonの商品タイプ定義から選択肢を取得中です。'));
+    return {blocked:true};
+  }
+  const label=node('label',safety.label);
+  const input=node('select');
+  input.required=true;
+  input.append(new Option('選択してください',''),...safety.options.map(option=>new Option(option.label,option.value)));
+  input.value=safety.selected || '';
+  label.append(input);
+  parent.append(label,node('p','販売商品と同梱品の仕様を確認したうえで選択してください。','muted'));
+  for (const item of safety.evidence || []) parent.append(node('p',item.field+' ／ '+item.context));
+  return {input};
 }
 
 async function addConfirmation(parent,j,prep,inline = false) {
@@ -1111,6 +1107,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
         input.type = 'text';
         if (d.minLength != null) input.minLength = d.minLength;
         input.maxLength = d.maxLength ?? 500;
+        if (d.pattern) try { new RegExp(d.pattern); input.pattern=d.pattern; } catch {}
       }
       const knownDimension = /^(length|width|height|depth|thickness)_cm$/.exec(d.key)?.[1];
       input.value = String(saved[d.key] ?? prep['入力項目定義']?.dimensions?.[knownDimension] ?? d.value ?? '');
@@ -1175,11 +1172,11 @@ async function addConfirmation(parent,j,prep,inline = false) {
       if (resolution) {
         response = await db.rpc('save_oem_quantity_review',{target_job:j.id,expected_updated_at:j.updated_at,
           attributes:payload.attributes,...resolution(),
-          safety_document:safetyInput?.document.value || null,safety_evidence:safetyInput?.evidence.value.trim() || null});
+          safety_document:safetyInput?.input ? 'amazon_ptd' : null,safety_evidence:safetyInput?.input?.value || null});
       } else if (correction) {
         response = await db.rpc('save_oem_review',{target_job:j.id,expected_updated_at:j.updated_at,
-          attributes:payload.attributes,safety_document:safetyInput?.document.value || null,
-          safety_evidence:safetyInput?.evidence.value.trim() || null,external_resolution:externalNote?.value.trim() || null});
+          attributes:payload.attributes,safety_document:safetyInput?.input ? 'amazon_ptd' : null,
+          safety_evidence:safetyInput?.input?.value || null,external_resolution:externalNote?.value.trim() || null});
       } else response = await db.rpc('confirm_oem_listing',payload);
       const {error} = response;
       if (error) {
