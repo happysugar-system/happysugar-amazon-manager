@@ -48,6 +48,7 @@ dialog::backdrop{background:#0d2c2466}
 .price-fields p,#specReview h3{margin:4px 0}
 @media(max-width:580px){.cards,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.item{display:grid;grid-template-columns:minmax(0,1fr)}.item button{width:100%}.filters select{min-width:0}.filters input{min-width:140px}dialog{padding:14px}.thumbnail{width:52px;height:52px}}
 dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;padding:12px;border:1px solid #ccd2da;border-radius:8px;font:inherit;resize:vertical}dialog label{display:block;line-height:1.6}dialog form{display:block;width:100%}dialog form label{display:block;width:100%}dialog form select{display:block;width:100%;margin:8px 0 12px}dialog form > div{max-width:100%}dialog form > button[type=submit]{display:block;margin:16px 0 8px}dialog p{line-height:1.65}dialog button{margin:3px 4px 3px 0}dialog a{overflow-wrap:anywhere}dialog h3{line-height:1.5}
+.retirement-product{display:flex;align-items:center;gap:16px}.retirement-product .thumbnail,.retirement-no-image{width:96px;height:96px;flex:0 0 96px;object-fit:contain}.retirement-no-image{display:grid;place-items:center;background:#edf3f1;border-radius:8px;font-size:12px;color:#657183}.retirement-copy{min-width:0;flex:1}.retirement-copy h3{font-size:16px;overflow-wrap:anywhere;margin:0}.retirement-copy a{color:inherit}#retirementPanel input[type=checkbox],#masterRetirePanel input[type=checkbox]{width:auto;margin-right:8px}
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form></section><section id="app" hidden>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
@@ -633,6 +634,20 @@ function stopListings(rows) {
   dialog.append(form);document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
 }
 
+function retirementProduct(row, title) {
+  const matches=jobs.filter(j=>j.account_code===row.account_code && ((row.amazon_sku && j.amazon_sku===row.amazon_sku) || (row.our_sku && j.our_sku===row.our_sku)) && (!row.asin || !j.asin || j.asin===row.asin));
+  const job=matches.length===1?matches[0]:null;
+  const header=node('div','','retirement-product');
+  const image=job && thumbnail(job);
+  if(image) header.append(image);
+  else header.append(node('span','画像未取得','retirement-no-image'));
+  const copy=node('div','','retirement-copy');
+  const name=node('h3',title || job?.title || row.our_sku || row.amazon_sku);
+  if (/^[A-Z0-9]{10}$/.test(row.asin || '')) {
+    const link=node('a',name.textContent);link.href='https://www.amazon.co.jp/dp/'+row.asin;link.target='_blank';link.rel='noopener noreferrer';name.replaceChildren(link);
+  }
+  copy.append(name);header.append(copy);return header;
+}
 async function loadRetirement() {
   const panel=$('retirementPanel');
   if (panel.hidden || !activeUserId) return;
@@ -666,7 +681,7 @@ async function loadRetirement() {
   for (const row of page.data) {
     const article=node('article');
     const details=row.retirement_details || {};
-    article.append(node('h3',row.title || row.amazon_sku),node('p',row.account_code+' ／ '+row.amazon_sku+' ／ '+(row.asin || 'ASIN未取得')+
+    article.append(retirementProduct(row,row.title),node('p',row.account_code+' ／ '+row.amazon_sku+' ／ '+(row.asin || 'ASIN未取得')+
       ' ／ '+(retirementLabels[row.retirement_status] || retirementLabels[row.sale_state] || '通常販売')));
     const inventory=details.inventory;
     if (inventory) article.append(node('p','FBA販売可能 '+inventory.fulfillable+' ／ 入荷中 '+inventory.inbound+
@@ -767,7 +782,7 @@ async function loadMasterRetirements() {
   }
   for (const row of page.data || []) {
     const article=node('article');
-    article.append(node('strong',row.our_sku),node('p',[row.account_code,row.amazon_sku,row.asin,masterRetireLabels[row.classification]].filter(Boolean).join(' ／ ')),
+    article.append(retirementProduct(row),node('p',[row.account_code,row.amazon_sku,row.asin,masterRetireLabels[row.classification]].filter(Boolean).join(' ／ ')),
       node('p',row.reason || '', 'muted'));
     if (row.approved_at) article.append(node('p','承認済み '+new Date(row.approved_at).toLocaleString('ja-JP')));
     else if (isAdmin && ['immediate','sell_through'].includes(row.classification)) {
