@@ -49,6 +49,21 @@ dialog::backdrop{background:#0d2c2466}
 @media(max-width:580px){.cards,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.item{display:grid;grid-template-columns:minmax(0,1fr)}.item button{width:100%}.filters select{min-width:0}.filters input{min-width:140px}dialog{padding:14px}.thumbnail{width:52px;height:52px}}
 dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;padding:12px;border:1px solid #ccd2da;border-radius:8px;font:inherit;resize:vertical}dialog label{display:block;line-height:1.6}dialog form{display:block;width:100%}dialog form label{display:block;width:100%}dialog form select{display:block;width:100%;margin:8px 0 12px}dialog form > div{max-width:100%}dialog form > button[type=submit]{display:block;margin:16px 0 8px}dialog p{line-height:1.65}dialog button{margin:3px 4px 3px 0}dialog a{overflow-wrap:anywhere}dialog h3{line-height:1.5}
 .retirement-product{display:flex;align-items:center;gap:16px}.retirement-product .thumbnail,.retirement-no-image{width:96px;height:96px;flex:0 0 96px;object-fit:contain}.retirement-no-image{display:grid;place-items:center;background:#edf3f1;border-radius:8px;font-size:12px;color:#657183}.retirement-copy{min-width:0;flex:1}.retirement-copy h3{font-size:16px;overflow-wrap:anywhere;margin:0}.retirement-copy a{color:inherit}#retirementPanel input[type=checkbox],#masterRetirePanel input[type=checkbox]{width:auto;margin-right:8px}
+/* Keep mobile layouts within the viewport without disabling pinch zoom. */
+@media(max-width:600px){
+ html,body{max-width:100%;overflow-x:clip}
+ main,#app,.dashboard,#items,.item,.item-copy,.filters,.cards,#retirementPanel,#masterRetirePanel{min-width:0;max-width:100%}
+ #items{grid-template-columns:minmax(0,1fr)}
+ header{flex-wrap:wrap;gap:8px}header nav{min-width:0;max-width:100%;overflow-wrap:anywhere}
+ .filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .filters input,.filters select,.filters button{width:100%;min-width:0;max-width:100%}
+ .filters #refresh{grid-column:1/-1}
+ .filter-card,button,select{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .item a,.dashboard p,.dashboard summary,.retirement-copy,dialog label{overflow-wrap:anywhere}
+ .detail-product{flex-wrap:wrap;min-width:0}
+ dialog{max-width:calc(100vw - 24px);overflow-x:hidden}
+ img,textarea{max-width:100%}
+}
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
