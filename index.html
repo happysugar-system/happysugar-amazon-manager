@@ -1426,6 +1426,26 @@ async function addConfirmation(parent,j,prep,inline = false) {
       const label = node('label',friendlyLabels[d.key] || d.label);
       label.append(input);
       specs.append(label);
+      if (knownDimension && !input.value && input.type==='number') {
+        const title=String(j.title || '').normalize('NFKC');
+        const names={length:'長さ|全長|奥行きではない長さ',width:'幅|横幅',height:'高さ',depth:'奥行き|奥行',thickness:'厚さ|厚み'};
+        const explicit=[...title.matchAll(new RegExp('(?:'+names[knownDimension]+')\\s*[:：]?\\s*(\\d+(?:\\.\\d+)?)\\s*(cm|mm)(?![a-z])','gi'))].map(m=>Number(m[1])/(m[2].toLowerCase()==='mm'?10:1));
+        const valid=v=>Number.isFinite(v)&&v>0&&(!input.min||v>=Number(input.min))&&(!input.max||v<=Number(input.max));
+        const triples=[...title.matchAll(/(\d+(?:\.\d+)?)\s*[×xX*]\s*(\d+(?:\.\d+)?)\s*[×xX*]\s*(\d+(?:\.\d+)?)\s*(cm|mm)(?![a-z])/gi)];
+        if(explicit.length && new Set(explicit).size===1 && valid(explicit[0]) && !/梱包|パッケージ|外箱/.test(title)){
+          input.value=String(explicit[0]);
+          specs.append(node('p','商品タイトルの寸法から補完しました。商品本体の寸法か確認してください。','muted'));
+        } else if(triples.length===1){
+          const m=triples[0],values=[m[1],m[2],m[3]].map(v=>Number(v)/(m[4].toLowerCase()==='mm'?10:1)).filter(valid);
+          if(values.length){
+            const picker=node('select');picker.setAttribute('aria-label',d.label+'の寸法候補');
+            picker.append(new Option('タイトルの寸法から選ぶ',''),...[...new Set(values)].map(v=>new Option(v+' cm',String(v))));
+            picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
+            label.insertBefore(picker,input);
+            specs.append(node('p','タイトル記載：'+m[0]+'。寸法の方向を確認して選択してください。','muted'));
+          }
+        }
+      }
       if (!choices && input.type==='text') {
         const title=String(j.title || '');
         const petToy=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title);
