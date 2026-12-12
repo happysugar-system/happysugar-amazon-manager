@@ -562,7 +562,9 @@ function openDetail(j, target) {
   const editableReview=attention && j.stage==='validation' && !j.asin &&
     ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
     !isCheckQueued(j) && (isAdmin || j.assigned_to===activeUserId);
-  if (editableReview) {
+  if (editableReview && review?.kind==='product_type') {
+    addProductTypeReview(f,j,review);
+  } else if (editableReview) {
     void addConfirmation(f,j,prep || {});
   } else if ((jobView(j).group==='draft' || j.checkpoint?.registration_proposal?.kind==='aplus_existing') && canConfirm(j)) {
     void addConfirmation(f,j,prep || {});
@@ -1020,6 +1022,63 @@ function specDefinitions(prep) {
     }
   }
   return [...definitions.values()];
+}
+
+function addProductTypeReview(parent,job,review) {
+  const form=node('form');
+  form.id='registrationReview';
+  const asin=node('input');
+  asin.value=review.competitorAsin || '';
+  asin.maxLength=10;
+  asin.pattern='[A-Za-z0-9]{10}';
+  const asinLabel=node('label','競合ASIN');
+  asinLabel.append(asin);
+  const select=node('select');
+  select.required=true;
+  select.append(new Option('Amazonの商品タイプ候補を選択',''));
+  for (const row of review.candidates || []) {
+    select.append(new Option((row.preferred?'推奨 ／ ':'')+row.label+'（'+row.code+'）',row.code));
+  }
+  const type=node('label','自社商品の商品タイプ');
+  type.append(select);
+  const explanation=node('p','','muted');
+  const search=node('button','商品タイプを再検索');
+  search.type='button';
+  const save=node('button','商品タイプを確定して再チェック');
+  save.type='submit';
+  const status=node('p','','error');
+  status.setAttribute('role','status');
+  let sending=false;
+  function updateChoices() {
+    const changed=asin.value.trim().toUpperCase()!==(review.competitorAsin || '');
+    select.disabled=changed || !review.candidates?.length;
+    save.disabled=sending || select.disabled || !select.value;
+    const item=review.candidates?.find(row=>row.code===select.value) || review.candidates?.find(row=>row.preferred);
+    explanation.textContent=changed?'競合ASINを変更した場合は候補を再検索してください。':
+      item ? item.label+' ／ '+item.reason : '有効な日本の競合ASINに変更して再検索できます。';
+  }
+  async function submit(action) {
+    if (sending || !asin.reportValidity() || (action==='confirm' && !form.reportValidity())) return;
+    sending=true;
+    search.disabled=true;updateChoices();
+    try {
+      const {error}=await db.rpc('resolve_oem_product_type',{target_job:job.id,expected_updated_at:job.updated_at,
+        action,competitor_asin:asin.value.trim() || null,product_type:action==='confirm'?select.value:null});
+      if (error) {status.textContent=error.message;return;}
+      delete form.dataset.dirty;
+      status.textContent=action==='search'?'Amazonでの商品タイプ再検索を予約しました。':
+        '商品タイプを保存し、Amazonの再チェックを予約しました。';
+      await refresh();
+    } catch {status.textContent='通信できませんでした。画面更新後に最新状態を確認してください。';}
+    finally {sending=false;search.disabled=false;updateChoices();}
+  }
+  asin.oninput=()=>{form.dataset.dirty='true';updateChoices();};
+  select.onchange=()=>{form.dataset.dirty='true';updateChoices();};
+  search.onclick=()=>submit('search');
+  form.onsubmit=event=>{event.preventDefault();void submit('confirm');};
+  form.append(asinLabel,type,explanation,search,save,status);
+  parent.append(form);
+  updateChoices();
 }
 
 function repairGuidance(job,review) {
