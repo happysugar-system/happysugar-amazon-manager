@@ -261,7 +261,7 @@ function coverId(j) {
   return cp.node_variation?.items?.find(item=>item.ourSku === j.our_sku)?.coverId ||
     cp.preparation_result?.['画像確認']?.['表紙Drive画像ID'] || cp.node_review_detail?.cover;
 }
-function thumbnail(j, detail = false) {
+function thumbnail(j, detail = false, fallback) {
   const id = coverId(j);
   if (!/^[\w-]{10,}$/.test(id ?? '')) return null;
   const image = node('img','',detail ? 'detail-image' : 'thumbnail');
@@ -270,6 +270,7 @@ function thumbnail(j, detail = false) {
   image.referrerPolicy = 'no-referrer';
   image.src = 'https://drive.google.com/thumbnail?sz=w'+(detail ? 480 : 160)+'&id='+encodeURIComponent(id);
   image.addEventListener('error', () => {
+    if (fallback) { image.replaceWith(fallback()); return; }
     const link = node('a','Driveで表紙を開く');
     link.href = 'https://drive.google.com/open?id='+encodeURIComponent(id);
     link.target = '_blank';
@@ -635,15 +636,19 @@ function stopListings(rows) {
 }
 
 function retirementProduct(row, title) {
-  const matches=jobs.filter(j=>j.account_code===row.account_code && ((row.amazon_sku && j.amazon_sku===row.amazon_sku) || (row.our_sku && j.our_sku===row.our_sku)) && (!row.asin || !j.asin || j.asin===row.asin));
+  const matches=jobs.filter(j=>j.account_code===row.account_code && ((row.amazon_sku && j.amazon_sku===row.amazon_sku) || (row.our_sku && j.our_sku===row.our_sku && (!row.amazon_sku || !j.amazon_sku || j.amazon_sku===row.amazon_sku))) && (!row.asin || !j.asin || j.asin===row.asin));
   const job=matches.length===1?matches[0]:null;
   const header=node('div','','retirement-product');
-  const fallback=()=> (job && thumbnail(job)) || node('span','画像未取得','retirement-no-image');
-  if(typeof row.main_image_url==='string' && /^https:\/\//i.test(row.main_image_url)){
+  const noImage=()=>node('span','画像未取得','retirement-no-image');
+  const amazonImage=()=>{
+    if(typeof row.main_image_url==='string' && /^https:\/\//i.test(row.main_image_url)){
     const image=node('img','','thumbnail');image.src=row.main_image_url;image.loading='lazy';image.alt='商品写真';image.referrerPolicy='no-referrer';
-    image.onerror=()=>image.replaceWith(fallback());
-    image.onclick=()=>window.open(image.src,'_blank','noopener,noreferrer');image.style.cursor='zoom-in';header.append(image);
-  } else header.append(fallback());
+      image.onerror=()=>image.replaceWith(noImage());
+      image.onclick=()=>window.open(image.src,'_blank','noopener,noreferrer');image.style.cursor='zoom-in';return image;
+    }
+    return noImage();
+  };
+  header.append((job && thumbnail(job,false,amazonImage)) || amazonImage());
   const copy=node('div','','retirement-copy');
   const name=node('h3',title || job?.title || row.our_sku || row.amazon_sku);
   if (/^[A-Z0-9]{10}$/.test(row.asin || '')) {
