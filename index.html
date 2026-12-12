@@ -1341,7 +1341,7 @@ function repairGuidance(job,review) {
   if (/ブランド/.test(job.last_error ?? '')) return '承認済みの正式ブランド名を商品情報とSeller Centralで照合し、必要ならブランド承認を得てください。';
   if (review?.kind==='amazon') return '表示されたAmazonのエラーコードと属性を確認し、Seller Centralまたは登録元情報を修正してください。';
   if (review?.kind==='transient') return '接続状況を確認し、復旧後に対応内容を記録してください。';
-  return '登録元の画像・タイトル・文章、またはエラーに示された必須情報を修正し、確認OKの状態にしてから修正箇所を入力してください。';
+  return '再チェックで具体的な不足項目を取得します。';
 }
 function addSafetyReview(parent,safety) {
   if (safety?.documentsRequired) {
@@ -1500,10 +1500,11 @@ async function addConfirmation(parent,j,prep,inline = false) {
   let externalNote;
   if (external) {
     if (review?.kind==='transient' && j.checkpoint?.node_preparation_next_at) {button.hidden=true;return;}
-    const label=node('label','修正・対応した内容');
-    externalNote=node('textarea');externalNote.required=true;externalNote.minLength=5;externalNote.maxLength=500;
-    label.append(externalNote);
-    specs.append(node('p',repairGuidance(j,review)),label);
+    specs.append(node('p',j.last_error || '具体的な不足項目を再取得する必要があります。','error'));
+    for(const issue of review?.issues || []) specs.append(node('p',String(issue.reason || issue.field || '')));
+    specs.append(node('p',repairGuidance(j,review).replace('、確認OKの状態にしてから修正箇所を入力してください。','してください。').replace('、復旧後に対応内容を記録してください。','してください。')));
+    button.textContent='最新情報で再チェックする';
+    externalNote={value:'最新情報での再判定を依頼（修正完了の申告ではありません）'};
     const seller=node('a','Seller Centralで対象SKUを確認');
     seller.href='https://sellercentral.amazon.co.jp/myinventory/inventory?searchTerm='+encodeURIComponent(j.amazon_sku || j.our_sku);
     seller.target='_blank';seller.rel='noopener noreferrer';specs.append(seller);
