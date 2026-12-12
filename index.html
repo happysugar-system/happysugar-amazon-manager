@@ -64,6 +64,18 @@ dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;paddi
  dialog{max-width:calc(100vw - 24px);overflow-x:hidden}
  img,textarea{max-width:100%}
 }
+@media(max-width:600px){
+ html{width:100%;overflow-x:hidden;overscroll-behavior-x:none}
+ body{width:100%;min-width:0;overflow-x:hidden;overscroll-behavior-x:none;touch-action:pan-y pinch-zoom}
+ main{width:100%;max-width:100%;min-width:0;margin:14px 0;padding:0 12px}
+ #app,.dashboard{width:100%;min-width:0;max-width:100%}
+ .dashboard{padding:14px}
+ .dashboard>*,.cards>*,.filters>*{min-width:0;max-width:100%}
+ .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .filter-card{overflow-wrap:anywhere}
+ .dashboard button{white-space:normal;overflow-wrap:anywhere}
+ input,select,textarea{font-size:16px}
+}
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
