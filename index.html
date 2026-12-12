@@ -559,28 +559,13 @@ function openDetail(j, target) {
   const attention = jobView(j).group === 'attention';
   if (j._catalog) renderCatalogDetail(f,j._catalog);
   if (attention && !j._catalogOnly) renderReview(f,j,review);
-  if ((attention || jobView(j).group==='draft') && canConfirm(j)) {
+  const editableReview=attention && j.stage==='validation' && !j.asin &&
+    ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
+    !isCheckQueued(j) && (isAdmin || j.assigned_to===activeUserId);
+  if (editableReview) {
     void addConfirmation(f,j,prep || {});
-  } else if (attention && j.stage==='validation' && !j.asin && !j.checkpoint?.listing_attempted &&
-      !priceApproved(j) && (isAdmin || j.assigned_to===activeUserId)) {
-    const form=node('form');
-    const quantity = review?.kind === 'quantity' || /^販売数量要確認/.test(j.last_error ?? '');
-    const resolution = quantity ? addQuantityResolution(form,review) : null;
-    const b=node('button','修正して再申請');
-    const result=node('p','','muted');
-    form.append(b,result);
-    form.onsubmit=async event=>{
-      event.preventDefault();b.disabled=true;
-      try {
-        const {error}=resolution ?
-          await db.rpc('resolve_oem_quantity',{target_job:j.id,expected_updated_at:j.updated_at,...resolution()}) :
-          await db.rpc('retry_oem_preparation',{target_job:j.id,expected_updated_at:j.updated_at,corrected_title:null});
-        if (error) {result.textContent=error.message;return;}
-        result.textContent='最新情報の再取得を予約しました。';
-        await refresh();
-      } finally {b.disabled=false;}
-    };
-    f.append(form);
+  } else if ((jobView(j).group==='draft' || j.checkpoint?.registration_proposal?.kind==='aplus_existing') && canConfirm(j)) {
+    void addConfirmation(f,j,prep || {});
   }
   if (!j._catalogOnly) renderDisposition(f,j);
   if (!$('detail').open) $('detail').showModal();
@@ -1037,17 +1022,53 @@ function specDefinitions(prep) {
   return [...definitions.values()];
 }
 
+function repairGuidance(job,review) {
+  if (review?.kind==='identity') return '相違項目を確認し、商品マスターとAmazonでSKU・ASIN・JANの対応を訂正してください。';
+  if (review?.kind==='research' || /原価|FBA手数料|利益率/.test(job.last_error ?? ''))
+    return 'リサーチシートの該当行で原価、FBA手数料、販売予定価格を確認・修正してください。';
+  if (/バリエーション|親子/.test(job.last_error ?? '')) return '商品マスターとSeller Centralの親子SKU・構成を確認してください。';
+  if (/ブランド/.test(job.last_error ?? '')) return '承認済みの正式ブランド名を商品情報とSeller Centralで照合し、必要ならブランド承認を得てください。';
+  if (review?.kind==='amazon') return '表示されたAmazonのエラーコードと属性を確認し、Seller Centralまたは登録元情報を修正してください。';
+  if (review?.kind==='transient') return '接続状況を確認し、復旧後に対応内容を記録してください。';
+  return '登録元の画像・タイトル・文章、またはエラーに示された必須情報を修正し、確認OKの状態にしてから修正箇所を入力してください。';
+}
+function addSafetyReview(parent,safety) {
+  parent.append(node('h3','危険物の個別確認'));
+  for (const item of safety?.evidence || []) parent.append(node('p',item.field+'の「'+item.term+'」 ／ '+item.context));
+  parent.append(node('p','販売商品と同梱品の材質・成分、液体や溶剤の付属、電池の有無を仕入先資料またはAmazonの分類結果と照合してください。'));
+  const help=node('a','Seller Centralで危険物の確認方法を調べる');
+  help.href='https://sellercentral.amazon.co.jp/help/hub/search?query='+encodeURIComponent('FBA 危険物 SDS');
+  help.target='_blank';help.rel='noopener noreferrer';parent.append(help);
+  if (!safety?.supported) {
+    parent.append(node('p','商品タイプの定義または電池情報を確認中です。分類が未確定の場合はSeller Centralで分類に必要な資料を確認してください。'));
+    return {blocked:true};
+  }
+  const document=node('select');document.required=true;
+  document.append(new Option('確認資料を選択してください',''),new Option('安全データシート（SDS）','sds'),
+    new Option('メーカー・仕入先の製品仕様書','manufacturer'),new Option('Amazonの危険物分類結果','amazon'));
+  const source=node('label','確認に使用した資料');
+  source.append(document);
+  const evidence=node('textarea');evidence.required=true;evidence.minLength=10;evidence.maxLength=1000;
+  const memo=node('label','資料名・版または参照先と、材質・成分・同梱品の確認結果');
+  memo.append(evidence);
+  const confirmed=node('input');confirmed.type='checkbox';confirmed.required=true;
+  const confirmLabel=node('label','資料と実物を照合し、電池を含まず、危険物の規制対象外であることを確認しました');
+  confirmLabel.prepend(confirmed);
+  parent.append(source,memo,confirmLabel);
+  return {document,evidence};
+}
+
 async function addConfirmation(parent,j,prep,inline = false) {
   const form = node('form','','confirmation');
   if (inline) form.dataset.inlineJob = j.id;
   else form.id = 'registrationReview';
   const aplus = j.checkpoint?.registration_proposal?.kind === 'aplus_existing';
   if (aplus) form.append(node('p','既存ASIN '+j.asin+' のA+登録を開始します。'));
-  const prices = aplus ? new Map() : addPrices(form,j,isAdmin);
+  const correction = jobView(j).group === 'attention' && !aplus;
+  const prices = correction || aplus ? new Map() : addPrices(form,j,isAdmin);
   const result = node('p','','error');
   result.setAttribute('role','status');
-  const correction = jobView(j).group === 'attention';
-  const button = node('button',correction ? '修正して再申請' : '登録申請');
+  const button = node('button',correction ? '修正内容を保存して再チェック' : '登録申請');
   button.type = 'submit';
   button.disabled = true;
   const specs = node('div');
@@ -1055,6 +1076,10 @@ async function addConfirmation(parent,j,prep,inline = false) {
   form.append(specs,button,result);
   parent.append(form);
   const controls = new Map();
+  const review=j.checkpoint?.node_review_detail;
+  const safety=j.checkpoint?.node_safety_review || (review?.kind==='safety' ? review : null);
+  const safetyInput=correction && (safety || /^危険物の可能性/.test(j.last_error ?? '')) ?
+    addSafetyReview(specs,safety) : null;
   const quantity = j.checkpoint?.node_review_detail;
   const resolution = correction && quantity?.kind === 'quantity' && quantity.master != null ?
     addQuantityResolution(specs,quantity) : null;
@@ -1068,7 +1093,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
       const i=fields.findIndex(d=>d.key==='selling_quantity');
       if (i>=0) fields.splice(i,1);
     }
-    if (!fields.length && !resolution) { result.textContent='販売画面で修正できないAmazon属性です。詳細のエラーとSKUを管理者に共有してください。'; return; }
+
     const saved = data?.specs || {};
     const reasons = prep['入力項目定義']?.errors || {};
     for (const d of fields) {
@@ -1098,7 +1123,23 @@ async function addConfirmation(parent,j,prep,inline = false) {
       controls.set(d.key,input);
     }
   }
-  if (!aplus && !prices.size) { result.textContent='登録予定価格を取得できません。'; return; }
+  if (safetyInput?.blocked) {
+    button.hidden=true;
+    return;
+  }
+  const external=correction && !resolution && !safetyInput && !controls.size;
+  let externalNote;
+  if (external) {
+    if (review?.kind==='transient' && j.checkpoint?.node_preparation_next_at) {button.hidden=true;return;}
+    const label=node('label','修正・対応した内容');
+    externalNote=node('textarea');externalNote.required=true;externalNote.minLength=5;externalNote.maxLength=500;
+    label.append(externalNote);
+    specs.append(node('p',repairGuidance(j,review)),label);
+    const seller=node('a','Seller Centralで対象SKUを確認');
+    seller.href='https://sellercentral.amazon.co.jp/myinventory/inventory?searchTerm='+encodeURIComponent(j.amazon_sku || j.our_sku);
+    seller.target='_blank';seller.rel='noopener noreferrer';specs.append(seller);
+  }
+  if (!correction && !aplus && !prices.size) { result.textContent='登録予定価格を取得できません。'; return; }
   let requestId = crypto.randomUUID(), submitting = false;
   button.disabled = activeSubmissions.has(j.id);
   form.addEventListener('input',event => {
@@ -1132,8 +1173,13 @@ async function addConfirmation(parent,j,prep,inline = false) {
     try {
       let response;
       if (resolution) {
-        const {retry_existing,...request} = payload;
-        response = await db.rpc('resolve_oem_quantity',{...request,...resolution()});
+        response = await db.rpc('save_oem_quantity_review',{target_job:j.id,expected_updated_at:j.updated_at,
+          attributes:payload.attributes,...resolution(),
+          safety_document:safetyInput?.document.value || null,safety_evidence:safetyInput?.evidence.value.trim() || null});
+      } else if (correction) {
+        response = await db.rpc('save_oem_review',{target_job:j.id,expected_updated_at:j.updated_at,
+          attributes:payload.attributes,safety_document:safetyInput?.document.value || null,
+          safety_evidence:safetyInput?.evidence.value.trim() || null,external_resolution:externalNote?.value.trim() || null});
       } else response = await db.rpc('confirm_oem_listing',payload);
       const {error} = response;
       if (error) {
@@ -1150,7 +1196,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
       if (form.isConnected) {
         button.remove();
         result.className = '';
-        result.textContent = '受け付けました。自動で処理します。';
+        result.textContent = correction ? '修正を保存しました。再チェックを行います。' : '受け付けました。自動で処理します。';
         delete form.dataset.dirty;
       }
       await refresh();
