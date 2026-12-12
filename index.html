@@ -536,6 +536,7 @@ function openDetail(j, target) {
   identity.append(node('h3',j.title || j.our_sku),node('p',j.our_sku+' ／ '+j.account_code));
   product.append(identity);
   f.replaceChildren(product,workflow);
+  if (!j._catalogOnly) addMasterSync(f,j);
   updateWorkflow(j);
   for (const [id,label,value] of [
     ['detailProgress','状況',jobView(j).label],['detailImage','メイン画像',imageLabel(j)],
@@ -562,7 +563,9 @@ function openDetail(j, target) {
   const editableReview=attention && j.stage==='validation' && !j.asin &&
     ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
     !isCheckQueued(j) && (isAdmin || j.assigned_to===activeUserId);
-  if (editableReview && review?.kind==='product_type') {
+  if (editableReview && ['identity','master'].includes(review?.kind)) {
+    f.append(node('p','商品マスターの該当行を修正すると、自動で再照合します。'));
+  } else if (editableReview && review?.kind==='product_type') {
     addProductTypeReview(f,j,review);
   } else if (editableReview) {
     void addConfirmation(f,j,prep || {});
@@ -1081,6 +1084,38 @@ function addProductTypeReview(parent,job,review) {
   updateChoices();
 }
 
+function addMasterSync(parent,job) {
+  const cp=job.checkpoint || {};
+  const panel=node('div');
+  panel.id='masterSync';
+  const snapshot=cp.node_master_snapshot;
+  const stamp=snapshot?.synced_at;
+  panel.append(node('p',stamp?'商品マスターの最終同期 '+new Date(stamp).toLocaleString('ja-JP'):'商品マスターの最終同期 未取得','muted'));
+  const fields=snapshot?.fields;
+  if (fields) {
+    const values=[fields.OurSKU,fields['SKU（Amazon）'],fields.JAN,fields.ASIN,fields.FNSKU].filter(Boolean);
+    if (values.length) panel.append(node('p','マスターの登録情報 '+values.join(' ／ '),'muted'));
+  }
+  const message=node('p',cp.node_master_refresh_error || (cp.node_master_refresh_requested?'取得・再照合を受付済みです。':''),'muted');
+  message.setAttribute('role','status');
+  if ((isAdmin || job.assigned_to===activeUserId) && !['rejected','held','processing','queued'].includes(job.status)) {
+    const button=node('button','商品マスターの最新情報を取得');
+    button.type='button';button.disabled=!!cp.node_master_refresh_requested;
+    button.onclick=async()=>{
+      button.disabled=true;
+      try {
+        const {error}=await db.rpc('request_oem_master_refresh',{target_job:job.id,expected_updated_at:job.updated_at});
+        message.textContent=error?.message || '取得・再照合を受付済みです。';
+        if (error) {button.disabled=false;return;}
+        await refresh();
+      } catch {message.textContent='通信状態を確認して再試行してください。';button.disabled=false;}
+    };
+    panel.append(button);
+  }
+  panel.append(message);
+  parent.append(panel);
+}
+
 function repairGuidance(job,review) {
   if (review?.kind==='identity') return '相違項目を確認し、商品マスターとAmazonでSKU・ASIN・JANの対応を訂正してください。';
   if (review?.kind==='research' || /原価|FBA手数料|利益率/.test(job.last_error ?? ''))
@@ -1276,7 +1311,7 @@ async function allVisibleJobs(){
     if(data.length<200)return {data:rows};
   }
 }
-async function load(){const g=++generation;const {data,error}=await allVisibleJobs();if(g!==generation)return;if(error){msg('商品取得失敗：'+error.message);return}const req=await db.from('listing_preparation_requests').select('job_id');if(g!==generation)return;if(req.error){msg('依頼状況取得失敗：'+req.error.message);return}requests=new Set((req.data||[]).map(x=>x.job_id));const rr=await db.from('listing_registration_requests').select('job_id,validated_at');if(g!==generation)return;if(rr.error){msg('登録依頼取得失敗：'+rr.error.message);return}registrationRequests=new Map((rr.data||[]).map(x=>[x.job_id,x.validated_at]));const receipts=await db.from('listing_spec_confirmations').select('job_id,created_at');if(g!==generation)return;if(receipts.error){msg('仕様の送信状況を取得できません：'+receipts.error.message);return}const previous=jobs.find(j=>j.id===detailJobId);const previousView=previous&&jobView(previous);specReceipts=new Map((receipts.data||[]).map(row=>[row.job_id,row]));jobs=data||[];render();void loadCatalog();const current=jobs.find(j=>j.id===detailJobId);if($('detail').open&&!current&&!detailJobId?.startsWith('catalog:'))$('detail').close();if($('detail').open&&current){updateWorkflow(current);if($('detailProgress'))$('detailProgress').textContent='状況：'+jobView(current).label;if($('detailError')){const issue=current.checkpoint?.node_review_detail ? '' : errorLabel(current);$('detailError').textContent='確認事項：'+issue;$('detailError').hidden=!issue;}if($('detailAplusSteps'))renderAplusSteps($('detailAplusSteps'),current);if($('detailAplus'))$('detailAplus').textContent='A+：'+(aplusLabel(current)||current.aplus_status||'進捗なし');if($('detailImage'))$('detailImage').textContent='メイン画像：'+(imageLabel(current)||'修正待ちなし');const proposalChanged=previous?.checkpoint?.registration_proposal?.validated_at!==current.checkpoint?.registration_proposal?.validated_at;const resultChanged=previous?.checkpoint?.node_review_detail?.evidence!==current.checkpoint?.node_review_detail?.evidence||previousView?.label!==jobView(current).label||previous?.checkpoint?.node_progress?.at!==current.checkpoint?.node_progress?.at||previous?.checkpoint?.node_price_revision!==current.checkpoint?.node_price_revision||previous?.checkpoint?.node_price_checked_revision!==current.checkpoint?.node_price_checked_revision||previous?.checkpoint?.preparation_checked_at!==current.checkpoint?.preparation_checked_at||previous?.status!==current.status||coverId(previous ?? {})!==coverId(current);if((proposalChanged||resultChanged)&&(!$('fields').querySelector('form[data-dirty]')||current.status!=='draft'&&current.status!=='ready'||jobView(current).group==='waiting'))openDetail(current);}}
+async function load(){const g=++generation;const {data,error}=await allVisibleJobs();if(g!==generation)return;if(error){msg('商品取得失敗：'+error.message);return}const req=await db.from('listing_preparation_requests').select('job_id');if(g!==generation)return;if(req.error){msg('依頼状況取得失敗：'+req.error.message);return}requests=new Set((req.data||[]).map(x=>x.job_id));const rr=await db.from('listing_registration_requests').select('job_id,validated_at');if(g!==generation)return;if(rr.error){msg('登録依頼取得失敗：'+rr.error.message);return}registrationRequests=new Map((rr.data||[]).map(x=>[x.job_id,x.validated_at]));const receipts=await db.from('listing_spec_confirmations').select('job_id,created_at');if(g!==generation)return;if(receipts.error){msg('仕様の送信状況を取得できません：'+receipts.error.message);return}const previous=jobs.find(j=>j.id===detailJobId);const previousView=previous&&jobView(previous);specReceipts=new Map((receipts.data||[]).map(row=>[row.job_id,row]));jobs=data||[];render();void loadCatalog();const current=jobs.find(j=>j.id===detailJobId);if($('detail').open&&!current&&!detailJobId?.startsWith('catalog:'))$('detail').close();if($('detail').open&&current){updateWorkflow(current);if($('detailProgress'))$('detailProgress').textContent='状況：'+jobView(current).label;if($('detailError')){const issue=current.checkpoint?.node_review_detail ? '' : errorLabel(current);$('detailError').textContent='確認事項：'+issue;$('detailError').hidden=!issue;}if($('detailAplusSteps'))renderAplusSteps($('detailAplusSteps'),current);if($('detailAplus'))$('detailAplus').textContent='A+：'+(aplusLabel(current)||current.aplus_status||'進捗なし');if($('detailImage'))$('detailImage').textContent='メイン画像：'+(imageLabel(current)||'修正待ちなし');const proposalChanged=previous?.checkpoint?.registration_proposal?.validated_at!==current.checkpoint?.registration_proposal?.validated_at;const resultChanged=previous?.checkpoint?.node_master_snapshot?.synced_at!==current.checkpoint?.node_master_snapshot?.synced_at||previous?.checkpoint?.node_master_refresh_requested!==current.checkpoint?.node_master_refresh_requested||previous?.checkpoint?.node_master_refresh_error!==current.checkpoint?.node_master_refresh_error||previous?.checkpoint?.node_review_detail?.evidence!==current.checkpoint?.node_review_detail?.evidence||previousView?.label!==jobView(current).label||previous?.checkpoint?.node_progress?.at!==current.checkpoint?.node_progress?.at||previous?.checkpoint?.node_price_revision!==current.checkpoint?.node_price_revision||previous?.checkpoint?.node_price_checked_revision!==current.checkpoint?.node_price_checked_revision||previous?.checkpoint?.preparation_checked_at!==current.checkpoint?.preparation_checked_at||previous?.status!==current.status||coverId(previous ?? {})!==coverId(current);if((proposalChanged||resultChanged)&&(!$('fields').querySelector('form[data-dirty]')||current.status!=='draft'&&current.status!=='ready'||jobView(current).group==='waiting'))openDetail(current);}}
 async function session(s){++generation;activeUserId=null;isAdmin=false;$('adsOAuthLink').hidden=true;jobs=[];catalogRows=[];catalogStats=[];catalogTimes=[];catalogLoadedAt=0;retirementSelection.clear();retirementBlockedKeys.clear();$('retirementPanel').hidden=true;requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();localQueued.clear();applicationPrices.clear();activeSubmissions.clear();restoreScroll=null;detailScroll=null;$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('adsOAuthLink').hidden=!isAdmin;$('profile').textContent=data.display_name+' さん';$('app').hidden=false;restoreView();await load();if(restoreScroll!=null){const scroll=restoreScroll;restoreScroll=null;window.scrollTo(0,scroll);}}
 $('loginForm').onsubmit=async e=>{e.preventDefault();msg();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)msg('ログイン失敗：'+error.message);else $('password').value=''}finally{b.disabled=false}};
 $('logout').onclick=async()=>{const {error}=await db.auth.signOut();if(error)msg(error.message)};
