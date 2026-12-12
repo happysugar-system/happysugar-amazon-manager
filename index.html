@@ -76,6 +76,7 @@ dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;paddi
  .dashboard button{white-space:normal;overflow-wrap:anywhere}
  input,select,textarea{font-size:16px}
 }
+@keyframes oemSpin{to{transform:rotate(360deg)}}
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
@@ -143,11 +144,17 @@ function progressLabel(j){
 }
 const stateLabel=j=>registrationRequests.get(j.id)===j.checkpoint?.registration_proposal?.validated_at&&registrationRequests.has(j.id)&&j.status==='draft'?'本番登録依頼済み':j.status==='draft'&&j.checkpoint?.registration_proposal?.preview_submission_id?'本番登録準備完了':j.aplus_status==='APPROVED'?'A+承認済み':j.status==='draft'&&j.checkpoint?.preparation_result?'準備確認済み':requests.has(j.id)&&j.status==='draft'?'準備依頼済み':labels[j.status]||j.status;
 function msg(s=''){ $('message').textContent=s; }
+async function operationRpc(name,args){
+ const labels={request_oem_master_refresh:'商品マスターの取得を受け付けています',request_oem_amazon_keywords:'検索キーワードの更新を受け付けています',request_oem_amazon_aplus:'A+登録を受け付けています',request_oem_retirement:'終売処理を受け付けています',resolve_oem_product_type:'商品タイプの確認を受け付けています'};
+ if(name==='request_oem_keyword_draft')return db.rpc(name,args);
+ const close=operationPopup(labels[name] || '変更内容を送信しています');
+ try{return await db.rpc(name,args)}finally{close()}
+}
 function operationPopup(message){
   const d=document.createElement('dialog');d.style.cssText='width:min(340px,calc(100% - 32px));padding:24px;text-align:center;border:1px solid #cbdad4;border-radius:16px';
   const p=document.createElement('p');p.textContent=message;p.setAttribute('role','status');
   const hint=document.createElement('p');hint.textContent='しばらくお待ちください。';
-  d.append(p,hint);document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
+  const spinner=document.createElement('div');spinner.style.cssText='width:32px;height:32px;border:4px solid #dce8e2;border-top-color:#176b52;border-radius:50%;margin:0 auto 16px;animation:oemSpin .8s linear infinite';d.append(spinner,p,hint);document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
   return ()=>{if(d.open)d.close();d.remove()};
 }
 
@@ -665,7 +672,7 @@ function stopListings(rows) {
   form.onsubmit=async event=>{
     event.preventDefault();submit.disabled=true;
     try {
-      const {error}=await db.rpc('request_oem_retirement',{items:rows.map(row=>({store:row.account_code,sku:row.amazon_sku,asin:row.asin})),
+      const {error}=await operationRpc('request_oem_retirement',{items:rows.map(row=>({store:row.account_code,sku:row.amazon_sku,asin:row.asin})),
         operation:method.value,allow_remaining:acceptance.checked});
       if (error) {result.textContent=error.message;return;}
       rows.forEach(row=>retirementSelection.delete(amazonKey(row)));
@@ -751,7 +758,7 @@ async function loadRetirement() {
           if (!confirm(row.amazon_sku+'の'+button.textContent+'操作を確定しますか？')) return;
           button.disabled=true;
           try {
-            const {error}=await db.rpc('request_oem_retirement',{items:[{store:row.account_code,sku:row.amazon_sku,asin:row.asin}],operation});
+            const {error}=await operationRpc('request_oem_retirement',{items:[{store:row.account_code,sku:row.amazon_sku,asin:row.asin}],operation});
             if (error) alert(error.message);
             await loadRetirement();
           } finally {button.disabled=false;}
@@ -762,7 +769,7 @@ async function loadRetirement() {
             if (!confirm(row.amazon_sku+'を残在庫がある状態で終売しますか？')) return;
             approve.disabled=true;
             try {
-              const {error}=await db.rpc('request_oem_retirement',{items:[{store:row.account_code,sku:row.amazon_sku,asin:row.asin}],operation:'confirm_remaining'});
+              const {error}=await operationRpc('request_oem_retirement',{items:[{store:row.account_code,sku:row.amazon_sku,asin:row.asin}],operation:'confirm_remaining'});
               if (error) alert(error.message);
               await loadRetirement();
             } finally {approve.disabled=false;}
@@ -821,7 +828,7 @@ async function loadMasterRetirements() {
       if (!confirm(items.length+'件を承認します。Amazonへの送信前に識別情報と在庫を再確認します。')) return;
       approve.disabled=true;
       try {
-        const {error}=await db.rpc('approve_oem_master_retirements',{items:items.map(row=>
+        const {error}=await operationRpc('approve_oem_master_retirements',{items:items.map(row=>
           ({store:row.account_code,our:row.our_sku,signature:row.source_signature}))});
         if (error) {result.textContent=error.message;return;}
         masterRetireSelected.clear();
@@ -917,7 +924,7 @@ function renderCatalogDetail(parent,record) {
       closeKeywordPopup=operationPopup('キーワード候補を取得・作成しています');
       ai.disabled=true;
       try {
-        const {error}=await db.rpc('request_oem_keyword_draft',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
+        const {error}=await operationRpc('request_oem_keyword_draft',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
         if (error) {finishKeywordPopup();result.textContent=error.message;ai.disabled=false;return;}
         await checkDraft();
       } catch {
@@ -929,7 +936,7 @@ function renderCatalogDetail(parent,record) {
     form.onsubmit=async event=>{
       event.preventDefault();button.disabled=true;
       try {
-        const {error}=await db.rpc('request_oem_amazon_keywords',{store:record.account_code,sku:record.amazon_sku,
+        const {error}=await operationRpc('request_oem_amazon_keywords',{store:record.account_code,sku:record.amazon_sku,
           expected_asin:record.asin,content:input.value});
         result.textContent=error?.message || '検索キーワードの更新を予約しました。';
         if (!error) input.readOnly=true;
@@ -945,7 +952,7 @@ function renderCatalogDetail(parent,record) {
     button.onclick=async()=>{
       button.disabled=true;
       try {
-        const {error}=await db.rpc('request_oem_amazon_aplus',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
+        const {error}=await operationRpc('request_oem_amazon_aplus',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
         result.textContent=error?.message || 'A+の登録を受け付けました。';
         if (error) button.disabled=false;
       } catch {result.textContent='通信エラー。最新状態を確認してください。';button.disabled=false;}
@@ -1240,7 +1247,7 @@ function addProductTypeReview(parent,job,review) {
     sending=true;
     search.disabled=true;updateChoices();
     try {
-      const {error}=await db.rpc('resolve_oem_product_type',{target_job:job.id,expected_updated_at:job.updated_at,
+      const {error}=await operationRpc('resolve_oem_product_type',{target_job:job.id,expected_updated_at:job.updated_at,
         action,competitor_asin:asin.value.trim() || null,product_type:action==='confirm'?select.value:null});
       if (error) {status.textContent=error.message;return;}
       delete form.dataset.dirty;
@@ -1279,7 +1286,7 @@ function addMasterSync(parent,job) {
     button.onclick=async()=>{
       button.disabled=true;
       try {
-        const {error}=await db.rpc('request_oem_master_refresh',{target_job:job.id,expected_updated_at:job.updated_at});
+        const {error}=await operationRpc('request_oem_master_refresh',{target_job:job.id,expected_updated_at:job.updated_at});
         message.textContent=error?.message || '取得・再照合を受付済みです。';
         if (error) {button.disabled=false;return;}
         await refresh();
@@ -1524,7 +1531,7 @@ async function refresh(){
   loadRunning=true;
   try{await load()}finally{loadRunning=false}
 }
-$('refresh').onclick=refresh;
+$('refresh').onclick=async()=>{if(loadRunning)return;const close=operationPopup('最新情報を取得しています');$('refresh').disabled=true;try{await refresh()}finally{close();$('refresh').disabled=false}};
 $('detail').addEventListener('close',()=>{detailJobId=null;if(detailScroll!=null){window.scrollTo(0,detailScroll);detailScroll=null;}saveView();});
 window.addEventListener('pagehide',saveView);
 let scrollSave;
