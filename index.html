@@ -1375,7 +1375,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
   const prices = correction || aplus ? new Map() : addPrices(form,j,isAdmin);
   const result = node('p','','error');
   result.setAttribute('role','status');
-  const button = node('button',correction ? '修正内容を保存して再チェック' : '登録申請');
+  const button = node('button',correction ? (j.checkpoint?.registration_proposal?.price_approved ? '修正してAmazonに登録する' : '修正して登録準備を進める') : '登録申請');
   button.type = 'submit';
   button.disabled = true;
   const specs = node('div');
@@ -1556,7 +1556,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
       if (form.isConnected) {
         button.remove();
         result.className = '';
-        result.textContent = correction ? '修正を保存しました。再チェックを行います。' : '受け付けました。自動で処理します。';
+        result.textContent = correction ? '修正を保存しました。必須項目を確認し、価格承認済みなら自動登録へ進みます。' : '受け付けました。自動で処理します。';
         delete form.dataset.dirty;
       }
       await refresh();
