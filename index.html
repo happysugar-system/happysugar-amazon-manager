@@ -143,6 +143,14 @@ function progressLabel(j){
 }
 const stateLabel=j=>registrationRequests.get(j.id)===j.checkpoint?.registration_proposal?.validated_at&&registrationRequests.has(j.id)&&j.status==='draft'?'本番登録依頼済み':j.status==='draft'&&j.checkpoint?.registration_proposal?.preview_submission_id?'本番登録準備完了':j.aplus_status==='APPROVED'?'A+承認済み':j.status==='draft'&&j.checkpoint?.preparation_result?'準備確認済み':requests.has(j.id)&&j.status==='draft'?'準備依頼済み':labels[j.status]||j.status;
 function msg(s=''){ $('message').textContent=s; }
+function operationPopup(message){
+  const d=document.createElement('dialog');d.style.cssText='width:min(340px,calc(100% - 32px));padding:24px;text-align:center;border:1px solid #cbdad4;border-radius:16px';
+  const p=document.createElement('p');p.textContent=message;p.setAttribute('role','status');
+  const hint=document.createElement('p');hint.textContent='しばらくお待ちください。';
+  d.append(p,hint);document.body.append(d);d.addEventListener('cancel',e=>e.preventDefault());d.showModal();
+  return ()=>{if(d.open)d.close();d.remove()};
+}
+
 
 const groups = {
   draft: '登録申請',
@@ -886,28 +894,34 @@ function renderCatalogDetail(parent,record) {
       if (!form.isConnected) return;
       const {data,error}=await db.from('oem_amazon_keyword_drafts').select('status,keywords')
         .eq('account_code',record.account_code).eq('amazon_sku',record.amazon_sku).eq('asin',record.asin).maybeSingle();
-      if (!form.isConnected || error) return;
+      if (!form.isConnected || error) {finishKeywordPopup();return;}
       if (data?.status==='ready') {
+        finishKeywordPopup();
         if (!input.value.trim()) input.value=data.keywords;
         result.textContent='候補を確認・編集してから更新してください。';
         ai.disabled=false;
       } else if (['queued','drafting'].includes(data?.status)) {
-        result.textContent='AI候補の作成待ちです。次回同期で処理します。';
+        finishKeywordPopup();
+        result.textContent='生成を受け付けました。現在は次回同期で処理されます。';
         ai.disabled=true;
         draftTimer=setTimeout(checkDraft,30000);
       } else if (data?.status==='failed') {
+        finishKeywordPopup();
         result.textContent='AI候補を作成できませんでした。手入力でも更新できます。';
         ai.disabled=false;
       }
     };
+    let closeKeywordPopup=null;
+    const finishKeywordPopup=()=>{closeKeywordPopup?.();closeKeywordPopup=null;};
     ai.onclick=async()=>{
+      closeKeywordPopup=operationPopup('キーワード候補を取得・作成しています');
       ai.disabled=true;
       try {
         const {error}=await db.rpc('request_oem_keyword_draft',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
-        if (error) {result.textContent=error.message;ai.disabled=false;return;}
+        if (error) {finishKeywordPopup();result.textContent=error.message;ai.disabled=false;return;}
         await checkDraft();
       } catch {
-        result.textContent='候補を予約できませんでした。';ai.disabled=false;
+        finishKeywordPopup();result.textContent='候補を予約できませんでした。';ai.disabled=false;
       }
     };
     form.append(label,ai,button,result);
