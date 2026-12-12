@@ -1430,6 +1430,9 @@ async function addConfirmation(parent,j,prep,inline = false) {
         const title=String(j.title || '');
         const petToy=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title);
         const common={
+          power_source_type:['電源不要','コンセント式','USB給電式','乾電池式','充電式','ソーラー式'],
+          power_source:['電源不要','コンセント式','USB給電式','乾電池式','充電式','ソーラー式'],
+          connector_type:['USB Type-C','USB Type-A','Micro USB','Lightning','3.5mm','その他'],
           color:['ブラック','ホワイト','グレー','ベージュ','ブラウン','透明','ブルー','ピンク','グリーン','レッド'],
           material:['プラスチック','ABS樹脂','ポリプロピレン','シリコーン','ステンレス','鉄','アルミニウム','木材','綿','ポリエステル','ナイロン','ゴム'],
           included_components:['本体のみ','本体・取扱説明書','本体・付属品'],
@@ -1444,7 +1447,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
         }[d.key] || []):[];
         const info=prep['自社商品情報'] || {};
         const known={color:info['色'],size:info['サイズ'],material:info['素材']}[d.key];
-        const suggestions=[...new Set([input.value,known,...pet,...(common[d.key] || [])].filter(v=>typeof v==='string' && v.trim()))];
+        const suggestions=[...new Set([input.value,known,...pet,...(common[d.key] || (/^(power_source|power_supply)/.test(d.key) || /^(電源|電源方式)$/.test(d.label) ? common.power_source : []))].filter(v=>typeof v==='string' && v.trim()))];
         if(suggestions.length){
           const picker=node('select');
           picker.setAttribute('aria-label',(friendlyLabels[d.key] || d.label)+'の入力候補');
