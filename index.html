@@ -1507,7 +1507,27 @@ async function addConfirmation(parent,j,prep,inline = false) {
     externalNote={value:'最新情報での再判定を依頼（修正完了の申告ではありません）'};
     const seller=node('a','Seller Centralで対象SKUを確認');
     seller.href='https://sellercentral.amazon.co.jp/myinventory/inventory?searchTerm='+encodeURIComponent(j.amazon_sku || j.our_sku);
-    seller.target='_blank';seller.rel='noopener noreferrer';specs.append(seller);
+    seller.target='_blank';seller.rel='noopener noreferrer';
+    const sourceIssue=/画像|文章|完成画像フォルダ|元データ|外注|リサーチ/.test(j.last_error || '') || /^(research|source|image)$/.test(review?.kind || '');
+    if (!sourceIssue) specs.append(seller);
+    else {
+      const sourceLinks=node('div','外注スプシの参照先を取得中…');
+      specs.append(sourceLinks);
+      db.from('listing_jobs').select('source_data').eq('id',j.id).maybeSingle().then(({data,error})=>{
+        sourceLinks.textContent='';
+        const source=data?.source_data;
+        const refs=Object.entries(source?.approval_sources || {});
+        if (!refs.length && source?.approval_book_id) refs.push(['image',{book_id:source.approval_book_id,row:source.approval_row}]);
+        for(const [kind,ref] of refs){
+          if(!/^[\\w-]+$/.test(ref?.book_id || '')) continue;
+          const link=node('a',kind==='editing'?'編集外注スプシを開く':'画像外注スプシを開く');
+          link.href='https://docs.google.com/spreadsheets/d/'+ref.book_id+'/edit?gid=0';
+          link.target='_blank';link.rel='noopener noreferrer';
+          sourceLinks.append(node('p','対象OurSKU：'+j.our_sku),link);
+        }
+        if(!sourceLinks.childNodes.length) sourceLinks.textContent=error?'外注スプシの取得に失敗しました。':'外注スプシの参照先が未保存です。';
+      }).catch(()=>{sourceLinks.textContent='外注スプシの取得に失敗しました。';});
+    }
   }
   if (!correction && !aplus && !prices.size) { result.textContent='登録予定価格を取得できません。'; return; }
   let requestId = crypto.randomUUID(), submitting = false;
