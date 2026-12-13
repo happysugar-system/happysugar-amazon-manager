@@ -1606,7 +1606,7 @@ async function allVisibleJobs(){
   for(let start=0;;start+=200){
     const {data,error}=await db.from('listing_jobs').select('id,account_code,our_sku,amazon_sku,jan,title,status,stage,asin,fnsku,aplus_status,last_error,assigned_to,checkpoint,updated_at').order('created_at',{ascending:false}).order('id').range(start,start+199);
     if(error)return {error};
-    rows.push(...data);
+    rows.push(...data.filter(j=>!(j.checkpoint?.outsourcing_submission_state==='unsubmitted' && !j.asin && !j.checkpoint?.listing_attempted && ['draft','needs_review','ready'].includes(j.status) && j.stage==='validation')));
     if(data.length<200)return {data:rows};
   }
 }
