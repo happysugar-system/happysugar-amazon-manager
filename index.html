@@ -77,7 +77,7 @@ dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;paddi
  input,select,textarea{font-size:16px}
 }
 @keyframes oemSpin{to{transform:rotate(360deg)}}
-</style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden><details id="aiBudgetPanel" hidden style="margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px"><summary>AI利用料金・月間予算（管理者）</summary><p id="aiBudgetSummary" role="status"></p><p id="aiBudgetWarning" role="status"></p><div id="aiBudgetStores"></div><form id="aiBudgetForm"><label>月間予算（USD）<input id="aiBudgetInput" type="number" min="0" max="1000000" step="0.01" required></label><button id="aiBudgetSave" disabled>予算を変更</button></form><button type="button" id="aiBudgetRefresh">最新の利用状況を取得</button><p id="aiBudgetNote"></p></details>
+</style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="feesLink" hidden href="./fees.html">Amazon手数料設定</a> <a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden><details id="aiBudgetPanel" hidden style="margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px"><summary>AI利用料金・月間予算（管理者）</summary><p id="aiBudgetSummary" role="status"></p><p id="aiBudgetWarning" role="status"></p><div id="aiBudgetStores"></div><form id="aiBudgetForm"><label>月間予算（USD）<input id="aiBudgetInput" type="number" min="0" max="1000000" step="0.01" required></label><button id="aiBudgetSave" disabled>予算を変更</button></form><button type="button" id="aiBudgetRefresh">最新の利用状況を取得</button><p id="aiBudgetNote"></p></details>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
 <details style="margin:8px 0 14px"><summary style="cursor:pointer;color:#64748b;font-size:14px">Amazon登録数・同期の詳細</summary><div id="amazonTotals" class="muted"></div></details><button type="button" id="retirementOpen">既存商品・終売管理</button> <button type="button" id="masterRetireOpen">商品マスターの終売一覧</button><div id="masterRetirePanel" hidden></div><div id="retirementPanel" hidden></div><details style="margin:12px 0"><summary style="cursor:pointer;color:#64748b;font-size:14px">登録作業・要確認の集計詳細</summary><p id="totals" class="muted"></p></details><button type="button" id="prepCount" class="filter-card"></button><button type="button" id="rejectedCount" class="filter-card"></button> <button type="button" id="heldCount" class="filter-card"></button><div id="stateCards" class="cards" role="group" aria-label="登録状況"></div>
@@ -1199,13 +1199,26 @@ function addPrices(parent,j,editable) {
         margin.textContent = '販売価格を円の整数で入力してください。';
         return;
       }
-      const exact=price.livePricingComparison?.quotes?.find(q=>q.price===value&&Number.isFinite(q.referral)&&Number.isFinite(q.fba));
+      let exact=price.livePricingComparison?.quotes?.find(q=>q.price===value&&Number.isFinite(q.referral)&&Number.isFinite(q.fba));
+      const rules=price.feeInputs;
+      if(price.pricingEngine==='verified_schedule'&&rules){
+        const {referral:r,fba:f}=rules;
+        let fee=0,previous=0;
+        for(const {upTo,rate} of r.tiers){
+          const end=upTo??Infinity;
+          if(r.mode==='whole')fee=value*rate;
+          else fee+=Math.max(0,Math.min(value,end)-previous)*rate;
+          if(value<=end)break;
+          previous=end;
+        }
+        exact={referral:Math.max(r.minimum,fee)*r.taxMultiplier,fba:value<=f.priceBoundary?f.feeAtOrBelow:f.feeAbove};
+      }
       const profit = exact && Number.isFinite(price.landedCost)
         ? value-price.landedCost-exact.referral-exact.fba
         : value*(1-price.referralFeeRate)-price.landedCost-price.fbaFee;
       const rate = profit/value;
       margin.textContent = '推定利益 '+yen(profit)+' ／ 利益率 '+(Number.isFinite(rate) ? (rate*100).toFixed(2)+'%' : '未取得');
-      if(exact) margin.textContent += '（Amazon手数料見積）';
+      if(exact) margin.textContent += rules?'（承認済み料金表）':'（Amazon手数料見積）';
       else if([750,1000].some(b=>(value<=b)!==(price.price<=b))) margin.textContent += '（料金境界を変更：手数料の再確認が必要）';
       const referral=exact?exact.referral:value*price.referralFeeRate;
       const fba=exact?exact.fba:price.fbaFee;
@@ -1218,7 +1231,7 @@ function addPrices(parent,j,editable) {
     showMargin();
     box.append(node('p','AI推奨 '+yen(suggested)+' ／ 競合 '+yen(price.competitorPrice)),label,margin);
     const comparison=price.livePricingComparison?.feeSource==='exact_quotes'?price.livePricingComparison:price.sharedPricingComparison?.status==='compared'?price.sharedPricingComparison.candidate:null;
-    if(comparison && Number.isFinite(comparison.price) && Number.isFinite(comparison.profitRate)){
+    if(price.pricingEngine!=='verified_schedule' && comparison && Number.isFinite(comparison.price) && Number.isFinite(comparison.profitRate)){
       const detail=node('p','','muted');
       detail.textContent='新料金での比較（参考・未適用）：'+yen(comparison.price)+' ／ 推定利益 '+yen(comparison.profit)+' ／ 利益率 '+(comparison.profitRate*100).toFixed(2)+'%';
       box.append(detail);
@@ -1664,7 +1677,7 @@ $('aiBudgetForm').addEventListener('submit',async e=>{
  try{const {data,error}=await db.rpc('set_oem_ai_budget',{p_budget:amount});if(g!==generation||!isAdmin)return;if(error||!data)throw Error('更新失敗');renderAiBudget(data);}
  catch(e){if(g===generation&&isAdmin){$('aiBudgetWarning').textContent='予算を変更できませんでした。再取得してください。';}}
 });
-async function session(s){$('aiBudgetPanel').hidden=true;$('aiBudgetPanel').open=false;$('aiBudgetSummary').textContent='';$('aiBudgetWarning').textContent='';$('aiBudgetStores').replaceChildren();$('aiBudgetNote').textContent='';$('aiBudgetInput').value='';$('aiBudgetSave').disabled=true;++generation;activeUserId=null;isAdmin=false;$('adsOAuthLink').hidden=true;jobs=[];catalogRows=[];catalogStats=[];catalogTimes=[];catalogLoadedAt=0;retirementSelection.clear();masterRetireSelected.clear();$('masterRetirePanel').hidden=true;retirementBlockedKeys.clear();$('retirementPanel').hidden=true;requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();localQueued.clear();applicationPrices.clear();activeSubmissions.clear();restoreScroll=null;detailScroll=null;$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('aiBudgetPanel').hidden=!isAdmin;$('adsOAuthLink').hidden=!isAdmin;$('profile').textContent=data.display_name+' さん';$('app').hidden=false;restoreView();await load();if(restoreScroll!=null){const scroll=restoreScroll;restoreScroll=null;window.scrollTo(0,scroll);}}
+async function session(s){$('feesLink').hidden=true;$('aiBudgetPanel').hidden=true;$('aiBudgetPanel').open=false;$('aiBudgetSummary').textContent='';$('aiBudgetWarning').textContent='';$('aiBudgetStores').replaceChildren();$('aiBudgetNote').textContent='';$('aiBudgetInput').value='';$('aiBudgetSave').disabled=true;++generation;activeUserId=null;isAdmin=false;$('adsOAuthLink').hidden=true;jobs=[];catalogRows=[];catalogStats=[];catalogTimes=[];catalogLoadedAt=0;retirementSelection.clear();masterRetireSelected.clear();$('masterRetirePanel').hidden=true;retirementBlockedKeys.clear();$('retirementPanel').hidden=true;requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();localQueued.clear();applicationPrices.clear();activeSubmissions.clear();restoreScroll=null;detailScroll=null;$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('aiBudgetPanel').hidden=!isAdmin;$('feesLink').hidden=!isAdmin;$('adsOAuthLink').hidden=!isAdmin;$('profile').textContent=data.display_name+' さん';$('app').hidden=false;restoreView();await load();if(restoreScroll!=null){const scroll=restoreScroll;restoreScroll=null;window.scrollTo(0,scroll);}}
 $('loginForm').onsubmit=async e=>{e.preventDefault();msg();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)msg('ログイン失敗：'+error.message);else $('password').value=''}finally{b.disabled=false}};
 $('logout').onclick=async()=>{const {error}=await db.auth.signOut();if(error)msg(error.message)};
 async function refresh(){
