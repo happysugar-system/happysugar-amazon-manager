@@ -1660,12 +1660,20 @@ async function addConfirmation(parent,j,prep,inline = false) {
   };
 }
 
+function visibleDelivery(j){
+  const cp=j.checkpoint??{};
+  if(!['draft','needs_review','ready','queued'].includes(j.status) || j.stage!=='validation' ||
+     j.asin || j.fnsku || j.submission_id || j.aplus_key || j.aplus_status ||
+     cp.listing_attempted || cp.node_registration || cp.listing_registered || cp.node_existing_listing ||
+     cp.node_master_snapshot?.fields?.ASIN || cp.node_master_snapshot?.fields?.['親ASIN'])return true;
+  return cp.outsourcing_submission_state==='submitted' && cp.delivery_state==='complete';
+}
 async function allVisibleJobs(){
   const rows=[];
   for(let start=0;;start+=200){
-    const {data,error}=await db.from('listing_jobs').select('id,account_code,our_sku,amazon_sku,jan,title,status,stage,asin,fnsku,aplus_status,last_error,assigned_to,checkpoint,updated_at').order('created_at',{ascending:false}).order('id').range(start,start+199);
+    const {data,error}=await db.from('listing_jobs').select('id,account_code,our_sku,amazon_sku,jan,title,status,stage,asin,fnsku,submission_id,aplus_key,aplus_status,last_error,assigned_to,checkpoint,updated_at').order('created_at',{ascending:false}).order('id').range(start,start+199);
     if(error)return {error};
-    rows.push(...data.filter(j=>!(j.checkpoint?.outsourcing_submission_state==='unsubmitted' && !j.asin && !j.checkpoint?.listing_attempted && ['draft','needs_review','ready'].includes(j.status) && j.stage==='validation')));
+    rows.push(...data.filter(visibleDelivery));
     if(data.length<200)return {data:rows};
   }
 }
