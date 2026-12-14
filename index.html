@@ -1207,6 +1207,12 @@ function addPrices(parent,j,editable) {
     input.addEventListener('input',()=>{applicationPrices.set(editKey,input.value);showMargin();});
     showMargin();
     box.append(node('p','AI推奨 '+yen(suggested)+' ／ 競合 '+yen(price.competitorPrice)),label,margin);
+    const comparison=price.livePricingComparison?.feeSource==='exact_quotes'?price.livePricingComparison:price.sharedPricingComparison?.status==='compared'?price.sharedPricingComparison.candidate:null;
+    if(comparison && Number.isFinite(comparison.price) && Number.isFinite(comparison.profitRate)){
+      const detail=node('p','','muted');
+      detail.textContent='新料金での比較（参考・未適用）：'+yen(comparison.price)+' ／ 推定利益 '+yen(comparison.profit)+' ／ 利益率 '+(comparison.profitRate*100).toFixed(2)+'%';
+      box.append(detail);
+    }
     parent.append(box);
     inputs.set(sku,input);
   }
