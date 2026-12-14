@@ -1303,11 +1303,10 @@ function specDefinitions(prep) {
   for (const [key,label] of Object.entries(legacy)) {
     if (missing.has(key) && !definitions.has(key)) definitions.set(key,{key,label,type:'string'});
   }
-  if (!prep['入力項目定義']) {
-    for (const [axis,label] of [['length','長さ'],['depth','奥行'],['width','幅'],['height','高さ'],['thickness','厚さ']]) {
-      if ([...missing].some(key=>key.startsWith('item_') && key.split('_').includes(axis))) {
-        definitions.set(axis+'_cm',{key:axis+'_cm',label:label+'（cm・実測）',type:'number',min:.01});
-      }
+  for (const [axis,label] of [['length','長さ'],['depth','奥行'],['width','幅'],['height','高さ'],['thickness','厚さ']]) {
+    const key=axis+'_cm';
+    if (!definitions.has(key) && [...missing].some(attr=>attr.startsWith('item_') && !attr.startsWith('item_package_') && attr.split('_').includes(axis))) {
+      definitions.set(key,{key,label:'商品'+label+'（cm・実測）',type:'number',min:.01});
     }
   }
   return [...definitions.values()];
