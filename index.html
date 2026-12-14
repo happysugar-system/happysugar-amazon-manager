@@ -1207,6 +1207,11 @@ function addPrices(parent,j,editable) {
       margin.textContent = '推定利益 '+yen(profit)+' ／ 利益率 '+(Number.isFinite(rate) ? (rate*100).toFixed(2)+'%' : '未取得');
       if(exact) margin.textContent += '（Amazon手数料見積）';
       else if([750,1000].some(b=>(value<=b)!==(price.price<=b))) margin.textContent += '（料金境界を変更：手数料の再確認が必要）';
+      const referral=exact?exact.referral:value*price.referralFeeRate;
+      const fba=exact?exact.fba:price.fbaFee;
+      margin.textContent += ' ／ 原価 '+yen(price.landedCost)+' ／ 販売手数料 '+yen(referral)+' ／ FBA '+yen(fba);
+      if(Number.isFinite(rate)&&rate<0) margin.textContent += ' 【赤字：価格を確認してください。手動承認は可能です】';
+      else if(Number.isFinite(rate)&&rate<.30) margin.textContent += ' 【利益率30％未満：手動承認は可能です】';
       margin.className = rate < .30 ? 'error' : '';
     };
     input.addEventListener('input',()=>{applicationPrices.set(editKey,input.value);showMargin();});
