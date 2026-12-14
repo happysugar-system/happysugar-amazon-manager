@@ -9,9 +9,9 @@
 <article><label>適用開始日（日本時間）<input id="start" type="date"></label><label>終了日（当日を含まない）<input id="end" type="date"></label></article>
 <label>公式資料URL<input id="url" type="url"></label>
 <details><summary>公式PDF・Excelから読み取り</summary>
-<input id="file" type="file" accept=".xlsx,.pdf"><p>資料の文字や表を抽出します。該当する行を確認し、下の設定に転記してください。画像のみのPDFは対象外です。</p>
-<textarea id="extract" readonly rows="9"></textarea></details>
-<p id="help"></p><label>新料金の設定（JSON）<textarea id="config" rows="16"></textarea></label>
+<input id="file" type="file" accept=".xlsx,.pdf"><p>資料の文字や表を抽出します。見出しと料金区分が一致する行だけを下書きに取り込みます。未対応の形式は抽出結果を確認して入力してください。画像のみのPDFは対象外です。</p>
+<textarea id="extract" readonly rows="9"></textarea><button id="importRow">選択した料金区分に読み込む</button><p id="importNote"></p></details>
+<p id="help"></p><article id="inputs"></article><details><summary>詳細設定（JSON）</summary><label>新料金の設定<textarea id="config" rows="16"></textarea></label></details>
 <button id="review">新旧の差分を確認</button><pre id="diff"></pre><button id="approve" disabled>管理者として承認し、適用を予約</button><p id="error" role="alert"></p></section>
 <details><summary>変更履歴</summary><pre id="history"></pre></details></main>
 <script type="module">
@@ -20,9 +20,46 @@ const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable
 const el=id=>document.getElementById(id), pretty=x=>JSON.stringify(x,null,2);
 let rows,old,draft;
 function reset(){el('approve').disabled=true;draft=null;el('diff').textContent='';el('error').textContent=''}
+const labels={minimum:'最低販売手数料（円）',taxMultiplier:'税倍率（税込1、税抜は1＋税率）',feeAtOrBelow:'低価格FBA（税込円）',feeAbove:'通常FBA（税込円）',priceBoundary:'低価格FBA上限（円）',maxWeightKg:'梱包重量上限（kg）',maxSumCm:'三辺合計上限（cm）',lowPriceLimit:'カテゴリー別低価格上限（円）',priority:'サイズ判定順'};
+function fields(source){
+ const box=el('inputs');box.replaceChildren();
+ function add(label,value,path,optional=false){
+ const tag=document.createElement('label'),input=document.createElement('input');
+ tag.textContent=label;input.type='number';input.step='any';input.min='0';input.value=value??'';tag.append(input);box.append(tag);
+ input.oninput=()=>{reset();try{const s=JSON.parse(el('config').value);let obj=s;for(const k of path.slice(0,-1))obj=obj[k];
+ if(optional&&input.value==='')delete obj[path.at(-1)];else obj[path.at(-1)]=input.value===''?null:Number(input.value);
+ el('config').value=pretty(s)}catch{el('error').textContent='詳細設定を確認してください'}};
+ }
+ for(const [key,label] of Object.entries(labels))if(source[key]!=null||key==='lowPriceLimit'&&source.tiers)add(label,source[key],[key],key==='lowPriceLimit');
+ source.tiers?.forEach((tier,i)=>{if(tier.upTo!=null)add('価格帯'+(i+1)+' 上限（円）',tier.upTo,['tiers',i,'upTo']);add('価格帯'+(i+1)+' 料率（0.05＝5%）',tier.rate,['tiers',i,'rate'])});
+ for(const key of ['maxAxesCm','familyAxesCm'])source[key]?.forEach((n,i)=>add((key==='familyAxesCm'?'区分':'梱包')+['長辺','中辺','短辺'][i]+'（cm）',n,[key,i]));
+}
+el('config').onchange=()=>{try{fields(JSON.parse(el('config').value))}catch{reset()}};
+function extractRow(raw,old){
+ const lines=raw.normalize('NFKC').split(/\r?\n/).map(l=>l.trim().split(/\s+/));
+ const aliases={category_key:['category_key','料金区分','サイズ区分','カテゴリー'],feeAbove:['feeAbove','通常FBA','通常料金'],feeAtOrBelow:['feeAtOrBelow','低価格FBA','低価格料金'],minimum:['minimum','最低販売手数料'],priceBoundary:['priceBoundary','低価格FBA上限'],maxWeightKg:['maxWeightKg','重量上限(kg)'],maxSumCm:['maxSumCm','三辺合計(cm)'],rate:['rate','販売手数料率']};
+ const matches=[];let header;
+ for(const line of lines){
+ const names=line.map(x=>Object.keys(aliases).find(k=>aliases[k].includes(x)));
+ if(names.includes('category_key')){header=names;continue}
+ if(!header||line.length!==header.length||line[header.indexOf('category_key')]!==old.category_key)continue;
+ const s=structuredClone(old.schedule);let changed=false;
+ header.forEach((key,i)=>{
+ if(!key||key==='category_key')return;
+ const token=line[i].replace(/[,円￥¥]/g,'');
+ if(!/^\d+(\.\d+)?%?$/.test(token))return;
+ if(key==='rate'&&s.tiers?.length===1&&token.endsWith('%')){s.tiers[0].rate=parseFloat(token)/100;changed=true}
+ else if(typeof s[key]==='number'&&!token.endsWith('%')){s[key]=Number(token);changed=true}
+ });
+ if(changed)matches.push(s)
+ }
+ if(matches.length!==1)throw Error('一致する行を一意に特定できません。原文を確認して入力してください。');
+ return matches[0];
+}
+el('importRow').onclick=()=>{reset();try{const s=extractRow(el('extract').value,old);el('config').value=pretty(s);fields(s);el('importNote').textContent='読み取れた項目だけを反映しました。差分と原文を照合してください。'}catch(e){el('importNote').textContent=e.message}};
 function choose(){
  reset();old=rows[el('kind').value];el('start').value='';el('end').value=old.effective_until||'';el('url').value=old.source_url;
- el('config').value=pretty(old.schedule);
+ el('config').value=pretty(old.schedule);fields(old.schedule);
  el('help').textContent=old.fee_kind==='referral'?'tiers は価格帯（upTo 以下、最後は null）、rate は料率（0.05＝5%）、minimum は最低額、taxMultiplier は税込なら1、税抜なら1＋税率。lowPriceLimit を追加するとこのカテゴリーの低価格FBA上限になります。':'feeAtOrBelow は priceBoundary 円以下の税込手数料、feeAbove は超過時の税込額。maxAxesCm は長辺順、maxSumCm は三辺合計、maxWeightKg は重量上限。families は対象区分、priority は小さい順に判定します。';
 }
 function show(data){
