@@ -652,7 +652,14 @@ function openDetail(j, target) {
   const review = j.checkpoint?.node_review_detail;
   const attention = jobView(j).group === 'attention';
   if (j._catalog) renderCatalogDetail(f,j._catalog);
-  if (attention && !j._catalogOnly) renderReview(f,j,review);
+  if (attention && !j._catalogOnly) {
+    if (review?.kind==='safety' && j.stage==='validation' && !j.asin && !j.checkpoint?.listing_attempted && (isAdmin || j.assigned_to===activeUserId)) {
+      const details=node('details','','review-price-details');
+      details.append(node('summary','Amazonの確認事項・エラー詳細'));
+      renderReview(details,j,review);
+      f.append(details);
+    } else renderReview(f,j,review);
+  }
   const editableReview=attention && j.stage==='validation' && !j.asin &&
     ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
     !isCheckQueued(j) && (isAdmin || j.assigned_to===activeUserId);
@@ -1404,7 +1411,11 @@ function addMasterSync(parent,job) {
     panel.append(button);
   }
   panel.append(message);
-  parent.append(panel);
+  if(jobView(job).group==='attention' && job.stage==='validation' && !job.asin && !['identity','master'].includes(cp.node_review_detail?.kind)){
+    const details=node('details','','review-price-details');
+    details.append(node('summary','商品マスターの情報・再取得'),panel);
+    parent.append(details);
+  } else parent.append(panel);
 }
 
 function repairGuidance(job,review) {
