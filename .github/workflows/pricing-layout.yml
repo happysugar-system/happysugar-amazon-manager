@@ -1,0 +1,53 @@
+name: Pricing layout checks
+on:
+  push:
+    paths: ['index.html', '.github/workflows/pricing-layout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+      - name: Render production price component in desktop and mobile frames
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          s=Path("index.html").read_text()
+          css=s.split('<style>')[1].split('</style>')[0]
+          js=s[s.index('function node('):s.index('function storeBadge')]+s[s.index('function addPrices('):s.index('  return [...definitions.values()];')]+ '  return [...definitions.values()];}'
+          html="""<meta charset=utf-8><main></main><script>
+          const applicationPrices=new Map();
+          """+js+"""
+          const check=(ok,label)=>{if(!ok){document.title='FAIL '+label;throw Error(label)}};
+          const fields=specDefinitions({'基本必須属性不足':['item_package_dimensions'],'梱包重量不足':true});
+          check(fields.filter(f=>f.key.startsWith('package_')).length===4,'measurements');
+          for(const width of [390,1366]){
+            const frame=document.createElement('iframe');frame.width=width;frame.height=900;document.body.append(frame);
+            const d=frame.contentDocument;d.head.innerHTML='<style>'+CSS_TEXT+'</style>';
+            check(frame.contentWindow.innerWidth===width,'width');
+            for(const sku of ['HS','AK','SG']){
+              d.body.innerHTML='<form class="confirmation"></form>';
+              const el=d.querySelector('form');
+              const plan={price:1000,recommendedPrice:1000,competitorPrice:1010,landedCost:300,pricingEngine:'estimated_schedule',
+                feeEvidence:{source:'estimated_schedule'},feeInputs:{referral:{mode:'whole',minimum:0,taxMultiplier:1,tiers:[{upTo:750,rate:.05},{upTo:null,rate:.1}]},fba:{priceBoundary:1000,feeAtOrBelow:200,feeAbove:250}}};
+              addPrices(el,{id:sku,our_sku:sku,checkpoint:{preparation_result:{価格計算結果:plan},registration_proposal:{price:1000}}},true);
+              const i=el.querySelector('input');
+              check(i.value==='1000'&&el.innerText.includes('40.00%')&&el.innerText.includes('実績未確定')&&el.innerText.includes('推奨価格'),'price');
+              for(const [value,fee] of [[750,38],[751,75],[1000,100],[1001,100]]){
+                i.value=value;i.dispatchEvent(new Event('input'));
+                check(el.innerText.includes('販売手数料 '+fee+'円')&&el.innerText.includes('FBA '+(value>1000?250:200)+'円'),'fees');
+                check(el.scrollWidth<=el.clientWidth+1&&d.body.scrollWidth<=width,'overflow '+width);
+              }
+            }
+          }
+          document.title='PRICING_OK';
+          </script>"""
+          Path('/tmp/pricing.html').write_text(html.replace('CSS_TEXT',json.dumps(css)))
+          PY
+          google-chrome --headless --no-sandbox --disable-gpu --dump-dom file:///tmp/pricing.html > /tmp/results
+          grep -o '<title>[^<]*' /tmp/results
+          grep -q '<title>PRICING_OK</title>' /tmp/results
