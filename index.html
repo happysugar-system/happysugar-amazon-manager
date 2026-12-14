@@ -80,7 +80,7 @@ dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;paddi
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="feesLink" hidden href="./fees.html">Amazon手数料設定</a> <a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden><details id="aiBudgetPanel" hidden style="margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px"><summary>AI利用料金・月間予算（管理者）</summary><p id="aiBudgetSummary" role="status"></p><p id="aiBudgetWarning" role="status"></p><div id="aiBudgetStores"></div><form id="aiBudgetForm"><label>月間予算（USD）<input id="aiBudgetInput" type="number" min="0" max="1000000" step="0.01" required></label><button id="aiBudgetSave" disabled>予算を変更</button></form><button type="button" id="aiBudgetRefresh">最新の利用状況を取得</button><p id="aiBudgetNote"></p></details>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
-<details style="margin:8px 0 14px"><summary style="cursor:pointer;color:#64748b;font-size:14px">Amazon登録数・同期の詳細</summary><div id="amazonTotals" class="muted"></div></details><button type="button" id="retirementOpen">既存商品・終売管理</button> <button type="button" id="masterRetireOpen">商品マスターの終売一覧</button><div id="masterRetirePanel" hidden></div><div id="retirementPanel" hidden></div><details style="margin:12px 0"><summary style="cursor:pointer;color:#64748b;font-size:14px">登録作業・要確認の集計詳細</summary><p id="totals" class="muted"></p></details><button type="button" id="prepCount" class="filter-card"></button><button type="button" id="rejectedCount" class="filter-card"></button> <button type="button" id="heldCount" class="filter-card"></button><div id="stateCards" class="cards" role="group" aria-label="登録状況"></div>
+<details style="margin:8px 0 14px"><summary style="cursor:pointer;color:#64748b;font-size:14px">Amazon登録数・同期の詳細</summary><div id="amazonTotals" class="muted"></div></details><button type="button" id="catalogReviewOpen" aria-pressed="false">既存商品の改善・要確認</button> <button type="button" id="retirementOpen">既存商品・終売管理</button> <button type="button" id="masterRetireOpen">商品マスターの終売一覧</button><div id="masterRetirePanel" hidden></div><div id="retirementPanel" hidden></div><details style="margin:12px 0"><summary style="cursor:pointer;color:#64748b;font-size:14px">登録作業・要確認の集計詳細</summary><p id="totals" class="muted"></p></details><button type="button" id="prepCount" class="filter-card"></button><button type="button" id="rejectedCount" class="filter-card"></button> <button type="button" id="heldCount" class="filter-card"></button><div id="stateCards" class="cards" role="group" aria-label="登録状況"></div>
 </div>
 <div class="filters">
 <select id="store" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select>
@@ -191,6 +191,7 @@ const dispositionReasons = {
 const storeStyles = new Map([['HAPPYSUGAR','sugar'],['Akaaka','aka'],['SunnyGlow','sunny']]);
 let specReceipts = new Map(), specQueued = new Map();
 let activeTab = 'draft';
+let catalogMode=false;
 let restoreScroll = null;
 let detailScroll = null;
 const viewKey = () => 'oem-manager-view:'+activeUserId;
@@ -353,10 +354,10 @@ function filterCard(label, total, filter, value, className = '') {
   card.type = 'button';
   card.dataset.filter = filter;
   card.dataset.value = value;
-  card.setAttribute('aria-pressed', String((filter === 'status' ? activeTab : $(filter).value) === value));
+  card.setAttribute('aria-pressed', String((filter === 'status' ? !catalogMode && activeTab === value : $(filter).value === value)));
   card.append(node('span', label), node('strong',typeof total==='number' ? total+' 件' : total));
   card.onclick = () => {
-    if (filter === 'status') activeTab = value;
+    if (filter === 'status') {catalogMode=false;reviewGroup='all';activeTab = value;}
     else $(filter).value = value;
     render();
     saveView();
@@ -449,7 +450,7 @@ function render() {
     if (!unique.has(key) || (entry.view.group === 'attention' && unique.get(key).view.group !== 'attention')) unique.set(key, entry);
   }
   const workRows = [...unique.values()];
-  const rows = [...workRows];
+  const rows = [];
   const workBySku=new Map(workRows.map(entry=>[amazonKey(entry.job),entry]));
   for (const item of catalogRows) {
     const existing=workBySku.get(amazonKey(item));
@@ -459,17 +460,21 @@ function render() {
       existing.job.status!=='aplus_pending');
     if (!findings.length) continue;
     const record={...item,findings};
-    if (existing?.view.group==='attention') existing.job={...existing.job,_catalog:record};
-    else {
+    {
       const job={...item,id:'catalog:'+amazonKey(item),_catalogOnly:true,_catalog:record,
         our_sku:item.our_sku || item.amazon_sku,checkpoint:{}};
       rows.push({job,view:jobView(job)});
     }
   }
   renderAmazonTotals();
-  const shopRows = rows.filter(({job}) => !$('store').value || job.account_code === $('store').value);
+  const catalogScoped=rows.filter(({job})=>!$('store').value || job.account_code===$('store').value);
+  const catalogButton=$('catalogReviewOpen');
+  catalogButton.textContent=(catalogMode?'登録作業に戻る':'既存商品の改善・要確認')+'（'+catalogScoped.length+'件）';
+  catalogButton.setAttribute('aria-pressed',String(catalogMode));
+  catalogButton.onclick=()=>{catalogMode=!catalogMode;reviewGroup='all';activeTab=catalogMode?'attention':'draft';render();saveView();};
+  const shopRows = (catalogMode?rows:workRows).filter(({job}) => !$('store').value || job.account_code === $('store').value);
   const totals = {...Object.fromEntries(Object.keys(groups).map(key => [key, 0])),preparing:0,rejected:0,held:0};
-  for (const {view} of shopRows) totals[view.group]++;
+  for (const {job,view} of workRows) if(!$('store').value || job.account_code===$('store').value) totals[view.group]++;
   const activeRows=workRows.filter(({view})=>!['rejected','held'].includes(view.group));
   const allCompleted=activeRows.filter(({view})=>view.group==='completed').length;
   $('totals').textContent='アプリの登録作業 '+workRows.length+'件 ／ 未完了 '+(activeRows.length-allCompleted)+'件 ／ 申請可能 '+
@@ -482,13 +487,13 @@ function render() {
     '件 ／ Amazon仕様・エラー '+catalogCount(['specs','variation','amazon'])+'件（分類間の重複あり）';
   const prep=$('prepCount');
   prep.textContent='準備中 '+totals.preparing+'件';
-  prep.setAttribute('aria-pressed',String(activeTab==='preparing'));
-  prep.onclick=()=>{activeTab='preparing';render();saveView();};
+  prep.setAttribute('aria-pressed',String(!catalogMode && activeTab==='preparing'));
+  prep.onclick=()=>{catalogMode=false;activeTab='preparing';render();saveView();};
   for (const status of ['rejected','held']) {
     const counter=$(status+'Count');
     counter.textContent=dispositionLabels[status]+' '+totals[status]+'件';
-    counter.setAttribute('aria-pressed',String(activeTab===status));
-    counter.onclick=()=>{activeTab=status;render();saveView();};
+    counter.setAttribute('aria-pressed',String(!catalogMode && activeTab===status));
+    counter.onclick=()=>{catalogMode=false;activeTab=status;render();saveView();};
   }
   $('stateCards').replaceChildren(
     ...Object.entries(groups).map(([key,label]) => filterCard(label, totals[key], 'status', key, key)));
@@ -502,7 +507,7 @@ function render() {
   sub.hidden=activeTab!=='attention';
   if (!sub.hidden) {
     const attention=shopRows.filter(({view})=>view.group==='attention');
-    sub.replaceChildren(...Object.entries(reviewGroups).map(([key,label])=>{
+    sub.replaceChildren(...Object.entries(reviewGroups).filter(([key])=>catalogMode?key!=='registration_work':!['registration_work','master_identity','page_improvement','keywords'].includes(key)).map(([key,label])=>{
       const count=key==='all'?attention.length:attention.filter(({job})=>reviewCategories(job).has(key)).length;
       const button=node('button',label+' '+count);
       button.type='button';
@@ -520,10 +525,10 @@ function render() {
     [job.title,job.our_sku,job.amazon_sku,job.asin].some(value => String(value || '').toLowerCase().includes(query)));
   const order = Object.keys(groups);
   visible.sort((a,b) => order.indexOf(a.view.group) - order.indexOf(b.view.group));
-  const reviewKey=JSON.stringify([activeTab,$('store').value,reviewGroup,query]);
+  const reviewKey=JSON.stringify([catalogMode,activeTab,$('store').value,reviewGroup,query]);
   if (reviewKey!==reviewListKey) {reviewListKey=reviewKey;reviewLimit=60;}
   const page = visible.slice(0,reviewLimit);
-  $('count').textContent=page.length+'件表示 ／ 該当 '+visible.length+'件';
+  $('count').textContent=(catalogMode?'既存商品の改善・要確認：':'登録作業：')+page.length+'件表示 ／ 該当 '+visible.length+'件';
   const items = $('items');
   const focusedPrice = document.activeElement?.closest?.('form[data-inline-job]');
   if (activeTab === 'draft' && focusedPrice?.isConnected && visible.some(({job})=>job.id===focusedPrice.dataset.inlineJob)) return;
@@ -1732,7 +1737,7 @@ $('aiBudgetForm').addEventListener('submit',async e=>{
  try{const {data,error}=await db.rpc('set_oem_ai_budget',{p_budget:amount});if(g!==generation||!isAdmin)return;if(error||!data)throw Error('更新失敗');renderAiBudget(data);}
  catch(e){if(g===generation&&isAdmin){$('aiBudgetWarning').textContent='予算を変更できませんでした。再取得してください。';}}
 });
-async function session(s){$('feesLink').hidden=true;$('aiBudgetPanel').hidden=true;$('aiBudgetPanel').open=false;$('aiBudgetSummary').textContent='';$('aiBudgetWarning').textContent='';$('aiBudgetStores').replaceChildren();$('aiBudgetNote').textContent='';$('aiBudgetInput').value='';$('aiBudgetSave').disabled=true;++generation;activeUserId=null;isAdmin=false;$('adsOAuthLink').hidden=true;jobs=[];catalogRows=[];catalogStats=[];catalogTimes=[];catalogLoadedAt=0;retirementSelection.clear();masterRetireSelected.clear();$('masterRetirePanel').hidden=true;retirementBlockedKeys.clear();$('retirementPanel').hidden=true;requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();localQueued.clear();applicationPrices.clear();activeSubmissions.clear();restoreScroll=null;detailScroll=null;$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('aiBudgetPanel').hidden=!isAdmin;$('feesLink').hidden=!isAdmin;$('adsOAuthLink').hidden=!isAdmin;$('profile').textContent=data.display_name+' さん';$('app').hidden=false;restoreView();await load();if(restoreScroll!=null){const scroll=restoreScroll;restoreScroll=null;window.scrollTo(0,scroll);}}
+async function session(s){$('feesLink').hidden=true;$('aiBudgetPanel').hidden=true;$('aiBudgetPanel').open=false;$('aiBudgetSummary').textContent='';$('aiBudgetWarning').textContent='';$('aiBudgetStores').replaceChildren();$('aiBudgetNote').textContent='';$('aiBudgetInput').value='';$('aiBudgetSave').disabled=true;++generation;activeUserId=null;isAdmin=false;$('adsOAuthLink').hidden=true;jobs=[];catalogMode=false;reviewGroup='all';catalogRows=[];catalogStats=[];catalogTimes=[];catalogLoadedAt=0;retirementSelection.clear();masterRetireSelected.clear();$('masterRetirePanel').hidden=true;retirementBlockedKeys.clear();$('retirementPanel').hidden=true;requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();localQueued.clear();applicationPrices.clear();activeSubmissions.clear();restoreScroll=null;detailScroll=null;$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('aiBudgetPanel').hidden=!isAdmin;$('feesLink').hidden=!isAdmin;$('adsOAuthLink').hidden=!isAdmin;$('profile').textContent=data.display_name+' さん';$('app').hidden=false;restoreView();await load();if(restoreScroll!=null){const scroll=restoreScroll;restoreScroll=null;window.scrollTo(0,scroll);}}
 $('loginForm').onsubmit=async e=>{e.preventDefault();msg();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)msg('ログイン失敗：'+error.message);else $('password').value=''}finally{b.disabled=false}};
 $('logout').onclick=async()=>{const {error}=await db.auth.signOut();if(error)msg(error.message)};
 async function refresh(){
