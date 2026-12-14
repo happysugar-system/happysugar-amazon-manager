@@ -83,6 +83,9 @@ dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;paddi
 .compact-correction .review-price-details{border:1px solid #d7e2dd;border-radius:8px;padding:10px 12px}
 .compact-correction .review-price-details summary{cursor:pointer;font-weight:600;color:#176653}
 .compact-correction button[type=submit]{width:100%;min-height:48px;font-weight:700}
+.compact-reference{margin:2px 0 8px;font-size:12px}
+.compact-reference summary{cursor:pointer;color:#176653}
+.compact-reference select{margin-top:4px}
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="feesLink" hidden href="./fees.html">Amazon手数料設定</a> <a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden><details id="aiBudgetPanel" hidden style="margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px"><summary>AI利用料金・月間予算（管理者）</summary><p id="aiBudgetSummary" role="status"></p><p id="aiBudgetWarning" role="status"></p><div id="aiBudgetStores"></div><form id="aiBudgetForm"><label>月間予算（USD）<input id="aiBudgetInput" type="number" min="0" max="1000000" step="0.01" required></label><button id="aiBudgetSave" disabled>予算を変更</button></form><button type="button" id="aiBudgetRefresh">最新の利用状況を取得</button><p id="aiBudgetNote"></p></details>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
@@ -1599,8 +1602,13 @@ async function addConfirmation(parent,j,prep,inline = false) {
         picker.setAttribute('aria-label',d.label+'の競合参考候補');
         picker.append(new Option('競合商品の参考値から選ぶ',''),...referenceCandidates.map(v=>new Option(v+(knownDimension?' cm':''),v)));
         picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
-        label.insertBefore(picker,input);
-        specs.append(node('p','競合商品の参考情報です。自社商品と同じ仕様であることを確認して選択してください。','muted'));
+        const reference=node('details','','compact-reference');
+        reference.append(node('summary','競合の参考値を見る'),picker);
+        label.after(reference);
+        if(!specs.querySelector('.competitor-reference-note')){
+          const note=node('p','競合参考値は自社商品と同じ仕様の場合のみ使用してください。','muted competitor-reference-note');
+          specs.append(note);
+        }
       }
       if (reasons[d.key]) specs.append(node('p',reasons[d.key],'error'));
       if (d.amazonUnit && d.amazonUnit !== 'centimeters')
