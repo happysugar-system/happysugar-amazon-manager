@@ -1,0 +1,89 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Amazon手数料設定</title>
+<style>*{box-sizing:border-box}body{font:16px/1.65 system-ui;color:#183248;background:#f2f6fa;margin:2rem auto;padding:0 16px;max-width:960px}section,details{background:white;padding:18px;margin:14px 0;border-radius:14px}input,button,select,textarea{width:100%;padding:10px;border:1px solid #9caebb;border-radius:8px;font:inherit;margin:5px 0 12px}button{background:#00665d;color:white;cursor:pointer}button:disabled{background:#677987}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf4f6;padding:12px}h1{font-size:24px}#notice{color:#923611}textarea{font:14px monospace}summary{cursor:pointer}label{display:block}article{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:10px}</style>
+<a href="./">← 商品登録へ</a><h1>Amazon手数料設定</h1><p id="notice" role="status">管理者権限を確認中…</p>
+<main hidden id="panel"><details><summary>未登録商品の手数料区分を確認</summary>
+<p>商品と梱包情報を照合してから保存してください。次回の準備処理で使用します。</p>
+<select id="sku"></select><label>販売手数料カテゴリー<select id="cat"></select></label><label>梱包区分<select id="family"></select></label>
+<label><input type="checkbox" style="width:auto" id="ordinary"> 通常FBAの対象で、冷凍品・特別料金対象外と確認済み</label>
+<button id="saveEvidence">適用条件を保存</button><p id="result"></p></details><section><label>改定する料金区分<select id="kind"></select></label>
+<article><label>適用開始日（日本時間）<input id="start" type="date"></label><label>終了日（当日を含まない）<input id="end" type="date"></label></article>
+<label>公式資料URL<input id="url" type="url"></label>
+<details><summary>公式PDF・Excelから読み取り</summary>
+<input id="file" type="file" accept=".xlsx,.pdf"><p>資料の文字や表を抽出します。該当する行を確認し、下の設定に転記してください。画像のみのPDFは対象外です。</p>
+<textarea id="extract" readonly rows="9"></textarea></details>
+<p id="help"></p><label>新料金の設定（JSON）<textarea id="config" rows="16"></textarea></label>
+<button id="review">新旧の差分を確認</button><pre id="diff"></pre><button id="approve" disabled>管理者として承認し、適用を予約</button><p id="error" role="alert"></p></section>
+<details><summary>変更履歴</summary><pre id="history"></pre></details></main>
+<script type="module">
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
+const el=id=>document.getElementById(id), pretty=x=>JSON.stringify(x,null,2);
+let rows,old,draft;
+function reset(){el('approve').disabled=true;draft=null;el('diff').textContent='';el('error').textContent=''}
+function choose(){
+ reset();old=rows[el('kind').value];el('start').value='';el('end').value=old.effective_until||'';el('url').value=old.source_url;
+ el('config').value=pretty(old.schedule);
+ el('help').textContent=old.fee_kind==='referral'?'tiers は価格帯（upTo 以下、最後は null）、rate は料率（0.05＝5%）、minimum は最低額、taxMultiplier は税込なら1、税抜なら1＋税率。lowPriceLimit を追加するとこのカテゴリーの低価格FBA上限になります。':'feeAtOrBelow は priceBoundary 円以下の税込手数料、feeAbove は超過時の税込額。maxAxesCm は長辺順、maxSumCm は三辺合計、maxWeightKg は重量上限。families は対象区分、priority は小さい順に判定します。';
+}
+function show(data){
+ rows=data.rows;el('kind').replaceChildren(...rows.map((x,i)=>new Option((x.fee_kind==='fba'?'FBA':'販売')+' ／ '+x.category_key+' ／ '+x.effective_from+' 〜 '+(x.effective_until||''),i)));
+ el('history').textContent=pretty(data.history||[]);el('panel').hidden=false;el('notice').textContent=rows.length+'件 ｜ 承認すると旧料金は新料金の開始日に終了します。';choose();
+}
+el('kind').onchange=choose;
+for(const key of ['start','end','url','config'])el(key).oninput=reset;
+el('review').onclick=()=>{
+ reset();try{
+ const schedule=JSON.parse(el('config').value);
+ if(!el('start').value||!el('url').value||!schedule)throw Error('開始日、URL、料金を入力してください');
+ draft={effective_from:el('start').value,effective_until:el('end').value||null,source_url:el('url').value,schedule};
+ const changes=[...new Set([...Object.keys(old.schedule),...Object.keys(schedule)])].filter(k=>pretty(old.schedule[k])!==pretty(schedule[k])).map(k=>k+'\n旧 '+pretty(old.schedule[k])+'\n新 '+pretty(schedule[k]));
+ el('diff').textContent=old.category_key+'\n'+old.effective_from+' → '+draft.effective_from+' 〜 '+(draft.effective_until||'期限なし')+'\n'+draft.source_url+'\n'+changes.join('\n');
+ el('approve').disabled=false;
+ }catch(e){el('error').textContent=e.message}
+};
+el('approve').onclick=async()=>{
+ if(!draft||!confirm('公式資料と照合済みですか？ この内容で予約します。'))return;
+ el('approve').disabled=true;
+ const {data,error}=await db.rpc('oem_fee_admin',{p_old:old,p_new:draft});
+ if(error){el('error').textContent=error.message;return}
+ show(data);el('notice').textContent='承認しました。変更履歴で確認できます。';scrollTo(0,0)
+};
+el('file').onchange=async()=>{
+ reset();const f=el('file').files[0],out=el('extract');if(!f)return;
+ try{
+ if(f.size>10000000)throw Error('10MB以下の資料を選択してください');
+ out.value='読み取り中…';const data=await f.arrayBuffer();let lines=[];
+ if(/\.pdf$/i.test(f.name)){
+ const pdf=await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs');
+ pdf.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+ const doc=await pdf.getDocument({data,isEvalSupported:false}).promise;
+ for(let i=1;i<=doc.numPages;i++)lines.push((await (await doc.getPage(i)).getTextContent()).items.map(x=>x.str+(x.hasEOL?'\n':' ')).join(''));
+ }else{
+ const {default:Excel}=await import('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/+esm');
+ const book=await new Excel.Workbook().xlsx.load(data);
+ book.eachSheet(sheet=>sheet.eachRow(row=>lines.push(row.values.map(x=>x?.result??x).join('\t'))));
+ }
+ out.value=lines.join('\n')||'抽出できませんでした';
+ }catch(e){out.value=e.message}
+};
+let items=[];
+function populate(list){
+ items=list||[];
+ el('sku').replaceChildren(...items.map((x,i)=>new Option((x.category?'確認済 ':'')+x.account+' '+x.sku+' '+(x.package||'梱包情報なし'),i)));
+ const choices=(id,values)=>el(id).replaceChildren(new Option('選択してください',''),...[...new Set(values)].filter(Boolean).map(x=>new Option(x,x)));
+ choices('cat',rows.filter(x=>x.fee_kind==='referral').map(x=>x.category_key));
+ choices('family',rows.flatMap(x=>x.schedule.families||[]));
+ el('sku').onchange=()=>{const x=items[el('sku').value];el('ordinary').checked=false;el('cat').value=x?.category||'';el('family').value=x?.family||'';el('saveEvidence').disabled=!x?.package};
+ el('sku').onchange()
+}
+el('saveEvidence').onclick=async()=>{
+ const x=items[el('sku').value];
+ if(!x?.package||!el('ordinary').checked||!el('cat').value||!el('family').value){el('result').textContent='すべての条件を確認してください';return}
+ const {data,error}=await db.rpc('oem_fee_confirm',{p_item:{...x,category:el('cat').value,family:el('family').value,ordinary:true}});
+ if(!error)populate(data);
+ el('result').textContent=error?.message||x.sku+' の適用条件を保存しました';
+};
+const {data,error}=await db.rpc('oem_fee_admin');
+if(error)el('notice').textContent='商品登録画面で管理者としてログインしてください。';else {show(data);const res=await db.rpc('oem_fee_confirm');if(res.error)el('result').textContent=res.error.message;else populate(res.data);}
+db.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')location.replace('./')});
+</script></html>
