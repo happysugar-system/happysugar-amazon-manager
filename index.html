@@ -1412,6 +1412,14 @@ function repairGuidance(job,review) {
   return '再チェックで具体的な不足項目を取得します。';
 }
 function addSafetyReview(parent,safety) {
+  const labels=Array.isArray(safety?.imageSpecificationEvidence) ? safety.imageSpecificationEvidence.filter(v=>typeof v==='string' && v.trim()) : [];
+  if(safety?.imageSafetyReviewRevision===1 || labels.length){
+    parent.append(node('h3','完成画像から取得した仕様'));
+    if(labels.length){
+      for(const value of [...new Set(labels)]) parent.append(node('p',value));
+      parent.append(node('p','画像に記載された参考情報です。実際の商品・同梱品と照合してください。危険物判定は自動確定しません。','muted'));
+    } else parent.append(node('p','画像確認済み：明記された素材・内容物などの情報は取得できませんでした。','muted'));
+  }
   if (safety?.documentsRequired) {
     const help=node('a','Seller Centralで危険物関連書類を提出');
     help.href='https://sellercentral.amazon.co.jp/help/hub/reference/external/G201367210';
