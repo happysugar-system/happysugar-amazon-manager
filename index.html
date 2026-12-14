@@ -1199,9 +1199,14 @@ function addPrices(parent,j,editable) {
         margin.textContent = '販売価格を円の整数で入力してください。';
         return;
       }
-      const profit = value*(1-price.referralFeeRate)-price.landedCost-price.fbaFee;
+      const exact=price.livePricingComparison?.quotes?.find(q=>q.price===value&&Number.isFinite(q.referral)&&Number.isFinite(q.fba));
+      const profit = exact && Number.isFinite(price.landedCost)
+        ? value-price.landedCost-exact.referral-exact.fba
+        : value*(1-price.referralFeeRate)-price.landedCost-price.fbaFee;
       const rate = profit/value;
       margin.textContent = '推定利益 '+yen(profit)+' ／ 利益率 '+(Number.isFinite(rate) ? (rate*100).toFixed(2)+'%' : '未取得');
+      if(exact) margin.textContent += '（Amazon手数料見積）';
+      else if([750,1000].some(b=>(value<=b)!==(price.price<=b))) margin.textContent += '（料金境界を変更：手数料の再確認が必要）';
       margin.className = rate < .30 ? 'error' : '';
     };
     input.addEventListener('input',()=>{applicationPrices.set(editKey,input.value);showMargin();});
