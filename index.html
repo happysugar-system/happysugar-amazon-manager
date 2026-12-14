@@ -1201,7 +1201,7 @@ function addPrices(parent,j,editable) {
       }
       let exact=price.livePricingComparison?.quotes?.find(q=>q.price===value&&Number.isFinite(q.referral)&&Number.isFinite(q.fba));
       const rules=price.feeInputs;
-      if(price.pricingEngine==='verified_schedule'&&rules){
+      if(['verified_schedule','estimated_schedule'].includes(price.pricingEngine)&&rules){
         const {referral:r,fba:f}=rules;
         let fee=0,previous=0;
         for(const {upTo,rate} of r.tiers){
@@ -1218,7 +1218,8 @@ function addPrices(parent,j,editable) {
         : value*(1-price.referralFeeRate)-price.landedCost-price.fbaFee;
       const rate = profit/value;
       margin.textContent = '推定利益 '+yen(profit)+' ／ 利益率 '+(Number.isFinite(rate) ? (rate*100).toFixed(2)+'%' : '未取得');
-      if(exact) margin.textContent += rules?'（承認済み料金表）':'（Amazon手数料見積）';
+      if(price.pricingEngine==='estimated_schedule') margin.textContent += '（料金区分は推定・Amazon実績未確定）';
+      else if(exact) margin.textContent += rules?'（承認済み料金表）':'（Amazon手数料見積）';
       else if([750,1000].some(b=>(value<=b)!==(price.price<=b))) margin.textContent += '（料金境界を変更：手数料の再確認が必要）';
       const referral=exact?exact.referral:value*price.referralFeeRate;
       const fba=exact?exact.fba:price.fbaFee;
@@ -1229,9 +1230,9 @@ function addPrices(parent,j,editable) {
     };
     input.addEventListener('input',()=>{applicationPrices.set(editKey,input.value);showMargin();});
     showMargin();
-    box.append(node('p','AI推奨 '+yen(suggested)+' ／ 競合 '+yen(price.competitorPrice)),label,margin);
+    box.append(node('p','推奨価格 '+yen(suggested)+' ／ 競合 '+yen(price.competitorPrice)),label,margin);
     const comparison=price.livePricingComparison?.feeSource==='exact_quotes'?price.livePricingComparison:price.sharedPricingComparison?.status==='compared'?price.sharedPricingComparison.candidate:null;
-    if(price.pricingEngine!=='verified_schedule' && comparison && Number.isFinite(comparison.price) && Number.isFinite(comparison.profitRate)){
+    if(!['verified_schedule','estimated_schedule'].includes(price.pricingEngine) && comparison && Number.isFinite(comparison.price) && Number.isFinite(comparison.profitRate)){
       const detail=node('p','','muted');
       detail.textContent='新料金での比較（参考・未適用）：'+yen(comparison.price)+' ／ 推定利益 '+yen(comparison.profit)+' ／ 利益率 '+(comparison.profitRate*100).toFixed(2)+'%';
       box.append(detail);
@@ -1239,7 +1240,8 @@ function addPrices(parent,j,editable) {
     const evidence=price.feeEvidence;
     if(evidence){
       const source=node('p','','muted');
-      source.textContent=evidence.comparisonSource==='amazon_sku_estimate'
+      source.textContent=price.pricingEngine==='estimated_schedule'?'公式料金表から推定した販売手数料・FBA手数料です。':
+        price.pricingEngine==='verified_schedule'?'確認済み料金区分での試算です。Amazon実績は未確定です。':evidence.comparisonSource==='amazon_sku_estimate'
         ? '計算根拠：リサーチ時の推定手数料（自社SKUのAmazon見積と比較済み・実績未確定）'
         : '計算根拠：リサーチ時の推定手数料（Amazon実績未確定）';
       box.append(source);
@@ -1409,10 +1411,11 @@ async function addConfirmation(parent,j,prep,inline = false) {
   const aplus = j.checkpoint?.registration_proposal?.kind === 'aplus_existing';
   if (aplus) form.append(node('p','既存ASIN '+j.asin+' のA+登録を開始します。'));
   const correction = jobView(j).group === 'attention' && !aplus;
+  if(correction) addPrices(form,j,false);
   const prices = correction || aplus ? new Map() : addPrices(form,j,isAdmin);
   const result = node('p','','error');
   result.setAttribute('role','status');
-  const button = node('button',correction ? (j.checkpoint?.registration_proposal?.price_approved ? '修正してAmazonに登録する' : '修正して登録準備を進める') : '登録申請');
+  const button = node('button',correction ? (j.checkpoint?.registration_proposal?.price_approved ? '修正してAmazonに登録する' : '修正して再申請') : '登録申請');
   button.type = 'submit';
   button.disabled = true;
   const specs = node('div');
@@ -1439,6 +1442,17 @@ async function addConfirmation(parent,j,prep,inline = false) {
     }
 
     const saved = data?.specs || {};
+    const pack=prep['価格計算結果']?.packageSize;
+    if(fields.some(d=>/^package_(weight_g|length_cm|width_cm|height_cm)$/.test(d.key))){
+      specs.append(node('p','梱包情報が不足しているため、FBA手数料を再計算できません。現在の梱包情報は '+(pack||'未登録')+'、入力済み重量は '+(saved.package_weight_g?saved.package_weight_g+'g':'未登録')+' です。実測した不足項目を入力して再申請してください。'));
+      void db.from('listing_jobs').select('source_data').eq('id',j.id).maybeSingle().then(({data})=>{
+        const book=data?.source_data?.fields?.['送信元ブックID'];
+        if(!/^[\w-]+$/.test(book||''))return;
+        const link=node('a','元データを開く（'+j.our_sku+'）');
+        link.href='https://docs.google.com/spreadsheets/d/'+book+'/edit';
+        link.target='_blank';link.rel='noopener noreferrer';specs.append(link);
+      });
+    }
     const reasons = prep['入力項目定義']?.errors || {};
     for (const d of fields) {
       const choices = d.type === 'boolean' ? [['true','はい'],['false','いいえ']] :
@@ -1540,7 +1554,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
     specs.append(node('p',j.last_error || '具体的な不足項目を再取得する必要があります。','error'));
     for(const issue of review?.issues || []) specs.append(node('p',String(issue.reason || issue.field || '')));
     specs.append(node('p',repairGuidance(j,review).replace('、確認OKの状態にしてから修正箇所を入力してください。','してください。').replace('、復旧後に対応内容を記録してください。','してください。')));
-    button.textContent='最新情報で再チェックする';
+    button.textContent='元データを再取得して再申請';
     externalNote={value:'最新情報での再判定を依頼（修正完了の申告ではありません）'};
     const seller=node('a','Seller Centralで対象SKUを確認');
     seller.href='https://sellercentral.amazon.co.jp/myinventory/inventory?searchTerm='+encodeURIComponent(j.amazon_sku || j.our_sku);
@@ -1553,6 +1567,14 @@ async function addConfirmation(parent,j,prep,inline = false) {
       db.from('listing_jobs').select('source_data').eq('id',j.id).maybeSingle().then(({data,error})=>{
         sourceLinks.textContent='';
         const source=data?.source_data;
+        if(source?.fields && !source.fields['競合URL'] && /競合ASIN/.test(j.last_error||'')){
+          sourceLinks.append(node('p','競合URLが空欄です。元データに競合商品URLを入力し、確認OKにして再申請してください。完成画像フォルダは'+(source.fields['完成画像フォルダ']?'入力済み':'未入力')+'です。'));
+          const book=source.fields['送信元ブックID'];
+          if(/^[\w-]+$/.test(book||'')){
+            const link=node('a','元データを開く');link.href='https://docs.google.com/spreadsheets/d/'+book+'/edit';
+            link.target='_blank';link.rel='noopener noreferrer';sourceLinks.append(link);
+          }
+        }
         const refs=Object.entries(source?.approval_sources || {});
         if (!refs.length && source?.approval_book_id) refs.push(['image',{book_id:source.approval_book_id,row:source.approval_row}]);
         for(const [kind,ref] of refs){
