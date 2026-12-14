@@ -214,6 +214,7 @@ const applicationPrices = new Map();
 const activeSubmissions = new Set();
 
 function approvalAvailable(j) {
+  if(j.checkpoint?.node_recovery && !j.checkpoint.node_recovery.done)return false;
   const cp = j.checkpoint || {}, p = cp.registration_proposal;
   return p?.node === true && p.confirmed === false &&
     (p.price_revision ?? null) === (cp.node_price_revision ?? null) &&
@@ -260,6 +261,7 @@ function jobView(j) {
 function registrationView(j) {
   const cp = j.checkpoint || {}, progress = cp.node_progress, prep = cp.preparation_result;
   const view = (group, step, label, next = '', cta = '詳細を見る', target) => ({group,step,label,next,cta,target});
+  if(cp.node_recovery?.result==='content_hold')return view('attention',4,'A+素材を確認','完成商品画像 '+(cp.node_recovery.productImages??'未確認')+'枚 ／ A+画像 '+(cp.node_recovery.aplusImages??'未確認')+'枚。完成画像フォルダを修正後、自動で再確認します。');
   const submitted = !!cp.node_confirmation || priceApproved(j);
   if (j.aplus_status === 'REJECTED')
     return view('attention',4,'A+差し戻し','セラーセントラルで審査理由を確認し、A+を修正してください。');
@@ -644,7 +646,8 @@ function openDetail(j, target) {
     ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
     !isCheckQueued(j) && (isAdmin || j.assigned_to===activeUserId);
   if (editableReview && ['identity','master'].includes(review?.kind)) {
-    f.append(node('p','商品マスターの該当行を修正すると、自動で再照合します。'));
+    f.append(node('p','商品マスターまたはAmazonの誤りを修正してください。自動で再照合します。'));
+    if(j.checkpoint.node_recovery?.result==='identity_mismatch' && review.comparison?.some(x=>!x.match && ['商品名','入力した商品名'].includes(x.field))) addIdentityCorrection(f,j);
   } else if (editableReview && review?.kind==='product_type') {
     addProductTypeReview(f,j,review);
   } else if (editableReview) {
@@ -1131,13 +1134,33 @@ function renderReview(parent,j,detail) {
   }
 }
 
+function addIdentityCorrection(parent,j) {
+  const label=node('label','修正後の正式な商品名（照合用）');
+  const input=node('textarea');
+  Object.assign(input,{required:true,maxLength:500,rows:4,value:j.checkpoint.node_identity_correction?.title||''});
+  label.append(input);
+  const submit=node('button','商品名を保存して再照合');
+  submit.type='button';
+  const message=node('p','Amazonや商品マスターへの書き込みは行いません。','muted');
+  submit.onclick=async()=>{
+    if(!input.reportValidity())return;
+    submit.disabled=true;
+    try {
+      const {error}=await operationRpc('request_oem_identity_recheck',{target_job:j.id,expected_updated_at:j.updated_at,corrected_title:input.value.trim()});
+      message.textContent=error?.message||'保存しました。次回の定期処理で再照合します。';
+      if(error)submit.disabled=false;
+    }catch{message.textContent='通信状態を確認してください。';submit.disabled=false;}
+  };
+  parent.append(label,message,submit);
+}
+
 function addQuantityResolution(parent, detail) {
   const method = node('select');
   method.required = true;
   method.append(new Option('対応方法を選択してください',''));
   const supplier = new Option('仕入れ時点でセット商品なので問題なし','supplier');
   const titleEdit = new Option('商品タイトルの数量を修正する','title');
-  supplier.disabled = !detail?.evidence || detail.master == null || !detail.titleCounts?.length;
+  supplier.disabled = !detail?.evidence || detail.master == null || !detail.titleCounts?.length || detail.titleCounts.some(n=>n%detail.master!==0);
   titleEdit.disabled = !detail?.evidence;
   method.append(supplier,titleEdit,new Option('商品マスターの構成数量を修正する','master'));
   const choice = node('label','数量不一致の対応');
@@ -1153,7 +1176,8 @@ function addQuantityResolution(parent, detail) {
   const help = node('p','','muted');
   const sync = () => {
     amount.disabled = amountLabel.hidden = method.value !== 'supplier';
-    title.disabled = titleLabel.hidden = method.value !== 'title';
+    titleLabel.hidden = !!method.value && method.value !== 'title';
+    title.disabled = titleLabel.hidden || titleEdit.disabled;
     amount.required = !amount.disabled;
     title.required = !title.disabled;
     const total = Number(amount.value) * detail?.master;
@@ -1164,6 +1188,7 @@ function addQuantityResolution(parent, detail) {
       method.value === 'master' ? '上にあるリンクから商品マスターの該当行を修正し、再申請してください。' :
       method.value === 'supplier' && amount.value ? 'Amazonで販売する商品の内容数量 '+total : '';
   };
+  title.addEventListener('input',()=>{if(!method.value){method.value='title';sync();}});
   method.addEventListener('change',sync);
   amount.addEventListener('input',()=>queueMicrotask(sync));
   sync();
@@ -1354,7 +1379,7 @@ function addMasterSync(parent,job) {
   }
   const message=node('p',cp.node_master_refresh_error || (cp.node_master_refresh_requested?'取得・再照合を受付済みです。':''),'muted');
   message.setAttribute('role','status');
-  if ((isAdmin || job.assigned_to===activeUserId) && !['rejected','held','processing','queued'].includes(job.status)) {
+  if ((!cp.node_recovery || cp.node_recovery.done) && (isAdmin || job.assigned_to===activeUserId) && !['rejected','held','processing','queued'].includes(job.status)) {
     const button=node('button','商品マスターの最新情報を取得');
     button.type='button';button.disabled=!!cp.node_master_refresh_requested;
     button.onclick=async()=>{
