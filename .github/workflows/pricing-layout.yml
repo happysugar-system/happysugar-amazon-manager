@@ -26,7 +26,7 @@ jobs:
           const fields=specDefinitions({'基本必須属性不足':['item_package_dimensions'],'梱包重量不足':true});
           check(fields.filter(f=>f.key.startsWith('package_')).length===4,'measurements');
           for(const width of [390,1366]){
-            const frame=document.createElement('iframe');frame.width=width;frame.height=900;document.body.append(frame);
+            applicationPrices.clear();const frame=document.createElement('iframe');frame.width=width;frame.height=900;document.body.append(frame);
             const d=frame.contentDocument;d.head.innerHTML='<style>'+CSS_TEXT+'</style>';
             check(frame.contentWindow.innerWidth===width,'width');
             for(const sku of ['HS','AK','SG']){
@@ -36,7 +36,7 @@ jobs:
                 feeEvidence:{source:'estimated_schedule'},feeInputs:{referral:{mode:'whole',minimum:0,taxMultiplier:1,tiers:[{upTo:750,rate:.05},{upTo:null,rate:.1}]},fba:{priceBoundary:1000,feeAtOrBelow:200,feeAbove:250}}};
               addPrices(el,{id:sku,our_sku:sku,checkpoint:{preparation_result:{価格計算結果:plan},registration_proposal:{price:1000}}},true);
               const i=el.querySelector('input');
-              check(i.value==='1000'&&el.innerText.includes('40.00%')&&el.innerText.includes('実績未確定')&&el.innerText.includes('推奨価格'),'price');
+              check(i.value==='1000'&&el.innerText.includes('40.00%')&&el.innerText.includes('実績未確定')&&el.innerText.includes('推奨価格'),'price '+i.value+' '+el.innerText);
               for(const [value,fee] of [[750,38],[751,75],[1000,100],[1001,100]]){
                 i.value=value;i.dispatchEvent(new Event('input'));
                 check(el.innerText.includes('販売手数料 '+fee+'円')&&el.innerText.includes('FBA '+(value>1000?250:200)+'円'),'fees');
