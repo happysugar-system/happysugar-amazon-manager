@@ -1218,6 +1218,14 @@ function addPrices(parent,j,editable) {
       detail.textContent='新料金での比較（参考・未適用）：'+yen(comparison.price)+' ／ 推定利益 '+yen(comparison.profit)+' ／ 利益率 '+(comparison.profitRate*100).toFixed(2)+'%';
       box.append(detail);
     }
+    const evidence=price.feeEvidence;
+    if(evidence){
+      const source=node('p','','muted');
+      source.textContent=evidence.comparisonSource==='amazon_sku_estimate'
+        ? '計算根拠：リサーチ時の推定手数料（自社SKUのAmazon見積と比較済み・実績未確定）'
+        : '計算根拠：リサーチ時の推定手数料（Amazon実績未確定）';
+      box.append(source);
+    }
     parent.append(box);
     inputs.set(sku,input);
   }
