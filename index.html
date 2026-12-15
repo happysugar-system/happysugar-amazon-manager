@@ -284,6 +284,15 @@ function registrationView(j) {
     return view('attention',1,outcomes[progress?.outcome] || '既存商品を照合できません',actionGuidance(j));
   if (j.status === 'completed' || j.status === 'needs_review')
     return view('attention',3,aplusLabel(j) || '登録状況を要確認', actionGuidance(j));
+  // A completed validation requiring human input takes precedence over stale queue indicators.
+  if (j.status === 'draft' && !j.asin && !cp.listing_attempted &&
+      progress?.phase === 'finished' && cp.node_manual_review && !cp.node_preflight_resume &&
+      !cp.node_preparation_next_at && (cp.node_safety_review || cp.node_review_detail || missingSpecs(prep))) {
+    const safety = cp.node_safety_review || (cp.node_review_detail?.kind === 'safety' ? cp.node_review_detail : null);
+    return view('attention',1,safety ? '危険物規制の確認が必要' : '必須項目の確認が必要',
+      safety ? '危険物規制を選択して再申請してください。' : '不足項目を確認して再申請してください。',
+      '修正内容を見る','registrationReview');
+  }
   if (['processing','queued','aplus_pending'].includes(j.status) || isCheckQueued(j) ||
       (submitted && progress?.phase && progress.phase !== 'finished'))
     return view('waiting',j.asin ? 4 : 1,j.aplus_status === 'SUBMITTED' || j.status === 'aplus_pending' ? 'A+審査中' : '自動登録中',
@@ -311,7 +320,7 @@ function readyForApplication(j) {
   const cp=j.checkpoint || {};
   const prep=cp.preparation_result;
   const p=cp.registration_proposal;
-  if (!approvalAvailable(j) || cp.node_preparation_ready===false || cp.node_waiting_for_specs ||
+  if (!approvalAvailable(j) || cp.node_preparation_ready!==true || cp.node_waiting_for_specs || cp.node_manual_review || cp.node_safety_review || cp.node_review_detail || j.last_error ||
       missingSpecs(prep) || !Number.isFinite(p?.price) || p.price<=0) return false;
   if (p.kind==='variation') return !!p.preview_submission_id && !!p.children?.length;
   const images=prep?.['画像確認'];
