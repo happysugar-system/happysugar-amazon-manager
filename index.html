@@ -589,7 +589,7 @@ function render() {
     [...candidates].find(b => active.filter ? b.dataset.filter === active.filter && b.dataset.value === active.value : b.dataset.jobId === active.jobId)?.focus({preventScroll:true});
   }
 }
-const stepNames = ['商品情報・画像','商品仕様・自動チェック','販売価格・承認','Amazon登録・FBA','A+登録・審査','完了'];
+const stepNames = ['商品情報・画像','商品仕様・自動チェック','販売価格','Amazon登録・FBA','A+登録・審査','完了'];
 function updateWorkflow(j) {
   const v = jobView(j), panel = $('workflow');
   if (!panel) return;
@@ -1388,39 +1388,16 @@ function addProductTypeReview(parent,job,review) {
 }
 
 function addMasterSync(parent,job) {
+  // Master synchronization runs automatically; only actionable identity conflicts need detail.
   const cp=job.checkpoint || {};
-  const panel=node('div');
-  panel.id='masterSync';
-  const snapshot=cp.node_master_snapshot;
-  const stamp=snapshot?.synced_at;
-  panel.append(node('p',stamp?'商品マスターの最終同期 '+new Date(stamp).toLocaleString('ja-JP'):'商品マスターの最終同期 未取得','muted'));
-  const fields=snapshot?.fields;
-  if (fields) {
-    const values=[fields.OurSKU,fields['SKU（Amazon）'],fields.JAN,fields.ASIN,fields.FNSKU].filter(Boolean);
-    if (values.length) panel.append(node('p','マスターの登録情報 '+values.join(' ／ '),'muted'));
-  }
-  const message=node('p',cp.node_master_refresh_error || (cp.node_master_refresh_requested?'取得・再照合を受付済みです。':''),'muted');
-  message.setAttribute('role','status');
-  if ((!cp.node_recovery || cp.node_recovery.done) && (isAdmin || job.assigned_to===activeUserId) && !['rejected','held','processing','queued'].includes(job.status)) {
-    const button=node('button','商品マスターの最新情報を取得');
-    button.type='button';button.disabled=!!cp.node_master_refresh_requested;
-    button.onclick=async()=>{
-      button.disabled=true;
-      try {
-        const {error}=await operationRpc('request_oem_master_refresh',{target_job:job.id,expected_updated_at:job.updated_at});
-        message.textContent=error?.message || '取得・再照合を受付済みです。';
-        if (error) {button.disabled=false;return;}
-        await refresh();
-      } catch {message.textContent='通信状態を確認して再試行してください。';button.disabled=false;}
-    };
-    panel.append(button);
-  }
-  panel.append(message);
-  if(jobView(job).group==='attention' && job.stage==='validation' && !job.asin && !['identity','master'].includes(cp.node_review_detail?.kind)){
-    const details=node('details','','review-price-details');
-    details.append(node('summary','商品マスターの情報・再取得'),panel);
-    parent.append(details);
-  } else parent.append(panel);
+  if (!['identity','master'].includes(cp.node_review_detail?.kind)) return;
+  const fields=cp.node_master_snapshot?.fields;
+  if (!fields) return;
+  const details=node('details','','review-price-details');
+  details.append(node('summary','商品マスターの照合情報'));
+  const values=[fields.OurSKU,fields['SKU（Amazon）'],fields.JAN,fields.ASIN,fields.FNSKU].filter(Boolean);
+  if(values.length) details.append(node('p',values.join(' ／ '),'muted'));
+  parent.append(details);
 }
 
 function repairGuidance(job,review) {
