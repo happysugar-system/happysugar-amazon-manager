@@ -275,6 +275,7 @@ function registrationView(j) {
   const view = (group, step, label, next = '', cta = '詳細を見る', target) => ({group,step,label,next,cta,target});
   if(cp.node_recovery?.result==='content_hold')return view('attention',4,'A+素材を確認','完成商品画像 '+(cp.node_recovery.productImages??'未確認')+'枚 ／ A+画像 '+(cp.node_recovery.aplusImages??'未確認')+'枚。完成画像フォルダを修正後、自動で再確認します。');
   const submitted = !!cp.node_confirmation || priceApproved(j);
+  const correctionPending = j.status==='draft' && !j.asin && !cp.listing_attempted && cp.node_preflight_resume===true;
   if (j.aplus_status === 'REJECTED')
     return view('attention',4,'A+差し戻し','セラーセントラルで審査理由を確認し、A+を修正してください。');
   if (j.status === 'completed' && j.aplus_status === 'APPROVED' && j.asin && j.fnsku &&
@@ -293,9 +294,9 @@ function registrationView(j) {
       safety ? '危険物規制を選択して再申請してください。' : '不足項目を確認して再申請してください。',
       '修正内容を見る','registrationReview');
   }
-  if (['processing','queued','aplus_pending'].includes(j.status) || isCheckQueued(j) ||
+  if (['processing','queued','aplus_pending'].includes(j.status) || correctionPending || isCheckQueued(j) ||
       (submitted && progress?.phase && progress.phase !== 'finished'))
-    return view('waiting',j.asin ? 4 : 1,j.aplus_status === 'SUBMITTED' || j.status === 'aplus_pending' ? 'A+審査中' : '自動登録中',
+    return view('waiting',j.asin ? 4 : 1,j.aplus_status === 'SUBMITTED' || j.status === 'aplus_pending' ? 'A+審査中' : correctionPending ? '修正内容を自動確認中' : '自動登録中',
       j.aplus_status === 'SUBMITTED' || j.status === 'aplus_pending' ? 'Amazonの審査結果を待っています。' : '操作は不要です。');
   if (j.status === 'draft' && !j.asin && !cp.listing_attempted) {
     const missingPreview=previewMissing(prep);
