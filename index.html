@@ -400,6 +400,7 @@ function reviewCategories(job) {
   if (!job._catalogOnly) {
     const cp=job.checkpoint || {}, detail=cp.node_review_detail;
     const message=[job.last_error,cp.node_progress?.outcome].join(' ');
+    if (cp.node_variation_review) keys.add('variation');
     if (detail?.kind==='research' || /原価|FBA手数料|利益率/.test(message)) keys.add('cost');
     if (detail?.kind==='identity' || /既存商品|重複/.test(message)) keys.add('identity');
     if (detail?.kind==='quantity' || missingSpecs(cp.preparation_result) || previewMissing(cp.preparation_result).length) keys.add('specs');
@@ -681,7 +682,7 @@ function openDetail(j, target) {
   if (editableReview && ['identity','master'].includes(review?.kind)) {
     f.append(node('p','商品マスターまたはAmazonの誤りを修正してください。自動で再照合します。'));
     if(j.checkpoint.node_recovery?.result==='identity_mismatch' && review.comparison?.some(x=>!x.match && ['商品名','入力した商品名'].includes(x.field))) addIdentityCorrection(f,j);
-  } else if (editableReview && review?.kind==='product_type') {
+  } else if (editableReview && review?.kind==='product_type' && !j.checkpoint?.node_variation_review) {
     addProductTypeReview(f,j,review);
   } else if (editableReview) {
     void addConfirmation(f,j,prep || {});
@@ -1132,6 +1133,13 @@ function renderReview(parent,j,detail) {
   const guidance=actionGuidance(j);
   if (guidance !== errorLabel(j)) parent.append(node('p',guidance,'muted'));
   if (!detail) return;
+  if (j.checkpoint?.node_variation_review) {
+    const group=j.checkpoint.node_variation;
+    parent.append(node('h3','バリエーション '+(group?.key??'')));
+    (group?.items??[]).forEach((item,i)=>parent.append(node('p',
+      (group.labels?.[i]??'')+' ／ '+item.ourSku+(detail.childSku===item.ourSku?' ／ 要確認':''))));
+    parent.append(node('p','子SKUを含むグループを再確認します。価格承認とAmazon事前検証が終わるまでは本登録しません。','muted'));
+  }
   if (detail.kind==='quantity') {
     parent.append(node('p','仕入れ単位の構成数量 '+(detail.master ?? '未取得')+
       ' ／ タイトルの数量 '+(detail.titleCounts?.join('、') || '記載なし')));
