@@ -1139,6 +1139,17 @@ function renderReview(parent,j,detail) {
     (group?.items??[]).forEach((item,i)=>parent.append(node('p',
       (group.labels?.[i]??'')+' ／ '+item.ourSku+(detail.childSku===item.ourSku?' ／ 要確認':''))));
     parent.append(node('p','子SKUを含むグループを再確認します。価格承認とAmazon事前検証が終わるまでは本登録しません。','muted'));
+    const references=(detail.fields || []).filter(d=>Array.isArray(d.competitorCandidates)&&d.competitorCandidates.some(v=>typeof v==='string'&&v.trim()));
+    if(references.length){
+      const panel=node('div','','review-price-details');
+      panel.append(node('h3','競合商品のサイズ・仕様候補'));
+      if(detail.childSku)panel.append(node('p','対象：'+detail.childSku,'muted'));
+      for(const d of references){
+        panel.append(node('p',String(d.label||d.key)+'：'+d.competitorCandidates.filter(v=>typeof v==='string'&&v.trim()).join(' ／ ')));
+      }
+      panel.append(node('p','競合商品の参考値です。自社商品の仕様を確認してください。候補の保存・再申請入力は未対応です。','muted'));
+      parent.append(panel);
+    }
   }
   if (detail.kind==='quantity') {
     parent.append(node('p','仕入れ単位の構成数量 '+(detail.master ?? '未取得')+
