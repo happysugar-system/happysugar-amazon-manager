@@ -1475,7 +1475,7 @@ function variationBatchPending(j) {
   const m=j.checkpoint?.node_child_spec_recheck;
   return j.status==='draft' && !j.asin && j.checkpoint?.node_variation_review &&
     (activeSubmissions.has(j.id) && variationBatchJobs.has(j.id) ||
-      m?.saved_at && Date.now()-Date.parse(m.saved_at)<300000);
+      m?.saved_at && (!m.claimed_at || Date.now()-Date.parse(m.saved_at)<300000));
 }
 const variationBatchJobs=new Set();
 async function addVariationBatchConfirmation(parent,j) {
@@ -1568,10 +1568,8 @@ async function addVariationBatchConfirmation(parent,j) {
       saved=true;delete form.dataset.dirty;
       activeTab='waiting';reviewGroup='all';catalogMode=false;if($('detail').open)$('detail').close();render();saveView();
       result.textContent='修正を保存しました。バックグラウンドで再検証します。';
-      const pending=db.functions.invoke('oem-variation-review-recheck',{body:{jobId:j.id,savedAt:response.data,background:true}});
-      const checked=await pending;
-      if(checked.error||checked.data?.error)throw Error('再検証が完了しませんでした。');
-    }catch(err){failure=saved?'保存済みです。再検証が完了しませんでした。画面更新後に再試行してください。':err.message||'保存できませんでした。';}
+      // Durable Supabase queue picks up the saved confirmation; no browser-side invocation is required.
+    }catch(err){failure=saved?'保存済みです。処理中の一覧で結果をご確認ください。':err.message||'保存できませんでした。';}
     finally{
       activeSubmissions.delete(j.id);variationBatchJobs.delete(j.id);busy=false;button.disabled=false;
       if(actor===activeUserId){
@@ -1613,7 +1611,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
   const prices = correction || aplus ? new Map() : addPrices(form,j,isAdmin);
   const result = node('p','','error');
   result.setAttribute('role','status');
-  const button = node('button',correction ? (j.checkpoint?.registration_proposal?.price_approved ? '修正してAmazonに登録する' : '修正して再申請') : '登録申請');
+  const button = node('button',correction ? '修正して再申請' : '登録申請');
   button.type = 'submit';
   button.disabled = true;
   const specs = node('div');
@@ -1844,11 +1842,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
           child_sku:childReview.item.ourSku,attributes:payload.attributes});
         if(!response.error){
           result.textContent='保存しました。バックグラウンドで再検証します。';
-          const checked=await db.functions.invoke('oem-variation-review-recheck',{body:{jobId:j.id,savedAt:response.data,background:true}});
-          if(checked.error || checked.data?.error){
-            result.textContent='修正値は保存済みです。再検証が完了しませんでした。画面を更新して再申請してください。';
-            delete form.dataset.dirty; await refresh(); return;
-          }
+          // Supabase claims the persisted confirmation even if this browser closes.
         }
       } else if (resolution) {
         response = await operationRpc('save_oem_quantity_review',{target_job:j.id,expected_updated_at:j.updated_at,
