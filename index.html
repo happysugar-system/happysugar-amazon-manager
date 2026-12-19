@@ -285,6 +285,7 @@ function registrationView(j) {
     return view('attention',1,outcomes[progress?.outcome] || '既存商品を照合できません',actionGuidance(j));
   if (j.status === 'completed' || j.status === 'needs_review')
     return view('attention',3,aplusLabel(j) || '登録状況を要確認', actionGuidance(j));
+  if (variationBatchPending(j)) return view('waiting',1,'子SKUの修正内容を再検証中','グループ全体を確認しています。');
   // A completed validation requiring human input takes precedence over stale queue indicators.
   if (j.status === 'draft' && !j.asin && !cp.listing_attempted &&
       progress?.phase === 'finished' && cp.node_manual_review && !cp.node_preflight_resume &&
@@ -544,7 +545,7 @@ function render() {
   }
   const visible = shopRows.filter(({job,view}) => (view.group === activeTab) &&
     (activeTab!=='attention' || reviewGroup==='all' || reviewCategories(job).has(reviewGroup)) &&
-    [job.title,job.our_sku,job.amazon_sku,job.asin].some(value => String(value || '').toLowerCase().includes(query)));
+    [job.title,job.our_sku,job.amazon_sku,job.asin,job.checkpoint?.node_variation?.key,...(job.checkpoint?.node_variation?.items||[]).map(i=>i.ourSku)].some(value => String(value || '').toLowerCase().includes(query)));
   const order = Object.keys(groups);
   visible.sort((a,b) => order.indexOf(a.view.group) - order.indexOf(b.view.group));
   const reviewKey=JSON.stringify([catalogMode,activeTab,$('store').value,reviewGroup,query]);
@@ -668,7 +669,7 @@ function openDetail(j, target) {
   const review = j.checkpoint?.node_review_detail;
   const attention = jobView(j).group === 'attention';
   if (j._catalog) renderCatalogDetail(f,j._catalog);
-  if (attention && !j._catalogOnly) {
+  if (attention && !j._catalogOnly && !(variationSpecReview(j) && j.status==='draft' && (isAdmin || j.assigned_to===activeUserId))) {
     if (review?.kind==='safety' && j.stage==='validation' && !j.asin && !j.checkpoint?.listing_attempted && (isAdmin || j.assigned_to===activeUserId)) {
       const details=node('details','','review-price-details');
       details.append(node('summary','Amazonの確認事項・エラー詳細'));
@@ -1463,13 +1464,139 @@ function addSafetyReview(parent,safety) {
 function variationSpecReview(j) {
   const cp=j.checkpoint || {}, detail=cp.node_review_detail;
   if (!cp.node_variation_review || detail?.kind!=='variation' || !detail?.childSku ||
-      !Array.isArray(detail.fields) || !detail.fields.length) return null;
+      !(detail.fields?.length || detail.childReviews?.some(r=>r.fields?.length))) return null;
   const matches=(cp.node_variation?.items || []).filter(i=>i.ourSku===detail.childSku);
   if(matches.length!==1) return null;
   return {detail,item:matches[0],label:cp.node_variation.labels?.[cp.node_variation.items.indexOf(matches[0])]};
 }
 
+const variationScans = new Set();
+function variationBatchPending(j) {
+  const m=j.checkpoint?.node_child_spec_recheck;
+  return j.status==='draft' && !j.asin && j.checkpoint?.node_variation_review &&
+    (activeSubmissions.has(j.id) && variationBatchJobs.has(j.id) ||
+      m?.saved_at && Date.now()-Date.parse(m.saved_at)<300000);
+}
+const variationBatchJobs=new Set();
+async function addVariationBatchConfirmation(parent,j) {
+  const cp=j.checkpoint, detail=cp.node_review_detail, group=cp.node_variation;
+  const full=Array.isArray(detail.childReviews);
+  const form=node('form','','confirmation compact-correction');
+  form.id='registrationReview';
+  const result=node('p','','error');result.setAttribute('role','status');
+  const controls=new Map();
+  form.append(node('h3','子SKUの必須項目を一括修正'));
+  const prices=node('div','','review-price-details');
+  prices.append(node('h3','販売価格・利益の詳細'));addPrices(prices,j,false);form.append(prices);
+  const savedFor=item=>{
+    const record=cp.node_child_spec_confirmations?.[item.ourSku];
+    return record?.jan===item.jan && record?.sku===item.sku ? record.specs||{} : {};
+  };
+  for(const [index,item] of group.items.entries()){
+    const section=node('div','','review-price-details');
+    section.append(node('h3',(group.labels?.[index]||'')+' ／ '+item.ourSku));
+    const r=full?detail.childReviews.find(r=>r.childSku===item.ourSku):null;
+    const saved=savedFor(item);
+    if(!full) section.append(node('p','不足項目を確認中','muted'));
+    else if(!r) section.append(node('p','必須項目の追加修正なし','muted'));
+    else if(!r.fields?.length) section.append(node('p','入力では解決できない確認事項：'+(r.issues||[]).map(i=>i.field+' '+i.reason).join(' ／ '),'error'));
+    const savedLabels={length_cm:'長さ（cm）',width_cm:'幅（cm）',height_cm:'高さ（cm）',depth_cm:'奥行き（cm）',thickness_cm:'厚さ（cm）',size:'サイズ'};
+    if(Object.keys(saved).length) section.append(node('p','保存済み：'+Object.entries(saved).map(([k,v])=>(savedLabels[k]||k)+'：'+v).join(' ／ '),'muted'));
+    if(r?.fields?.length){
+      const inputs=new Map();controls.set(item.ourSku,inputs);
+      for(const d of r.fields){
+        const choices=d.type==='boolean'?[['true','はい'],['false','いいえ']]:d.enum?.map((v,i)=>[String(v),d.enumNames?.[i]||String(v)]);
+        const input=node(choices?'select':'input');input.required=true;
+        if(choices)input.append(new Option('選択してください',''),...choices.map(([v,l])=>new Option(l,v)));
+        else if(['integer','number'].includes(d.type)){
+          input.type='number';input.step=d.type==='integer'?'1':'any';
+          if(d.min!=null)input.min=d.min;
+          if(/_(cm|g)$/.test(d.key))input.min=Math.max(.000001,Number(d.min)||0);
+          if(d.max!=null)input.max=d.max;
+        }else{
+          input.type='text';input.maxLength=d.maxLength??500;
+          if(d.minLength!=null)input.minLength=d.minLength;
+          if(d.pattern)try{new RegExp(d.pattern);input.pattern=d.pattern}catch{}
+        }
+        input.value=String(saved[d.key]??'');
+        const label=node('label',d.label||d.key);label.append(input);section.append(label);
+        const refs=(d.competitorCandidates||[]).filter(v=>typeof v==='string'&&(!choices||choices.some(([value])=>value===v)));
+        if(refs.length){
+          const picker=node('select');picker.setAttribute('aria-label',(d.label||d.key)+'の競合参考候補');
+          picker.append(new Option('競合参考値',''),...refs.map(v=>new Option(v,v)));
+          picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
+          const row=node('span','','inline-reference-field');label.insertBefore(row,input);row.append(input,picker);
+        }
+        if(r.errors?.[d.key])section.append(node('p',r.errors[d.key],'error'));
+        inputs.set(d.key,input);
+      }
+    }
+    // Copy explicitly confirmed common dimensions, never color or any other variation attribute.
+    const copy=node('button','この子SKUと同じ本体寸法を他の子SKUに入力');copy.type='button';
+    copy.onclick=()=>{
+      const values=new Map(Object.entries(saved));
+      for(const [k,input] of controls.get(item.ourSku)||[])if(input.value.trim()&&input.checkValidity())values.set(k,input.value);
+      let count=0;
+      for(const [sku,inputs] of controls)if(sku!==item.ourSku)for(const [k,input] of inputs){
+        if(!/^(length|width|height|depth|thickness)_cm$|^size$/.test(k)||!values.has(k))continue;
+        if(input.value.trim())continue;
+        const old=input.value;input.value=String(values.get(k));
+        if(input.value&&input.checkValidity()){count++;input.dispatchEvent(new Event('input',{bubbles:true}));}else input.value=old;
+      }
+      result.textContent=count?count+'項目を入力しました。実物に合うか確認してください。':'コピーできる空欄の共通寸法がありません。';
+    };
+    if(full && (r?.fields?.length||Object.keys(saved).length))section.append(copy);
+    form.append(section);
+  }
+  form.append(node('p','競合参考値は自社商品と同じ仕様の場合のみ選択してください。共通寸法を入力した後も子SKUごとに編集できます。','muted'));
+  const button=node('button',full?'一括修正して再申請':'全子SKUの不足項目を確認');button.type='submit';
+  form.append(button,result);parent.append(form);
+  if(full&&!controls.size){button.disabled=true;result.textContent='入力可能な不足項目がありません。上の確認事項を確認してください。';return;}
+  form.addEventListener('input',e=>{e.target.setCustomValidity?.('');form.dataset.dirty='true';});
+  let busy=false;
+  form.onsubmit=async e=>{
+    e.preventDefault();if(busy||activeSubmissions.has(j.id)||!form.reportValidity())return;
+    const attrs={};
+    for(const [sku,inputs] of controls)attrs[sku]=Object.fromEntries([...inputs].map(([k,input])=>[k,input.value.trim()]));
+    busy=true;button.disabled=true;activeSubmissions.add(j.id);variationBatchJobs.add(j.id);
+    const actor=activeUserId;
+    result.textContent=full?'一括保存しています…':'全子SKUを確認しています…';
+    let saved=false, failure='';
+    try{
+      const response=await operationRpc('save_oem_variation_group_specs',{target_job:j.id,expected_updated_at:j.updated_at,child_attributes:attrs});
+      if(response.error)throw response.error;
+      saved=true;delete form.dataset.dirty;
+      activeTab='waiting';reviewGroup='all';catalogMode=false;render();saveView();
+      result.textContent='グループを再検証しています…';
+      const pending=db.functions.invoke('oem-variation-review-recheck',{body:{jobId:j.id,savedAt:response.data}});
+      const checked=await pending;
+      if(checked.error||checked.data?.error)throw Error('再検証が完了しませんでした。');
+    }catch(err){failure=saved?'保存済みです。再検証が完了しませんでした。画面更新後に再試行してください。':err.message||'保存できませんでした。';}
+    finally{
+      activeSubmissions.delete(j.id);variationBatchJobs.delete(j.id);busy=false;button.disabled=false;
+      if(actor===activeUserId){
+        if(saved){
+          // Fetch fresh checkpoint before choosing the destination tab; do not leave the group hidden behind a filter.
+          await load();
+          const current=jobs.find(x=>x.id===j.id);
+          if(current){
+            activeTab=jobView(current).group;reviewGroup='all';catalogMode=false;
+            if($('detail').open&&detailJobId===j.id)openDetail(current);
+            render();saveView();
+          }
+        }
+        if(failure){result.textContent=failure;msg(failure);}
+      }
+    }
+  };
+  if(!full&&!variationScans.has(j.id)){
+    variationScans.add(j.id);
+    queueMicrotask(()=>{if(form.isConnected)form.requestSubmit();});
+  }
+}
+
 async function addConfirmation(parent,j,prep,inline = false) {
+  if(jobView(j).group==='attention' && variationSpecReview(j)) return addVariationBatchConfirmation(parent,j);
   const form = node('form','','confirmation');
   if (inline) form.dataset.inlineJob = j.id;
   else form.id = 'registrationReview';
