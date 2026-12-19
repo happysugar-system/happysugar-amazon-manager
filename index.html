@@ -224,6 +224,16 @@ function restoreView() {
 
 const applicationPrices = new Map();
 const activeSubmissions = new Set();
+const savedCorrections = new Map();
+
+// Keep a successful save visible in Processing until its newer database row arrives.
+function savedCorrectionPending(j) {
+  const marker=savedCorrections.get(j.id);
+  if(!marker)return false;
+  if(j.status!=='draft' || (j.updated_at && j.updated_at!==marker.version && Date.parse(j.updated_at)>=Date.parse(marker.version)) || Date.now()-marker.at>120000){savedCorrections.delete(j.id);return false;}
+  return true;
+}
+function markCorrectionSaved(j) { savedCorrections.set(j.id,{version:j.updated_at,at:Date.now()}); }
 
 function approvalAvailable(j) {
   if(j.checkpoint?.node_recovery && !j.checkpoint.node_recovery.done)return false;
@@ -234,9 +244,13 @@ function approvalAvailable(j) {
      (j.status === 'draft' && !j.asin && !cp.listing_attempted && (p.price_offer === true || !!p.preview_submission_id)));
 }
 function priceApproved(j) {
-  const proposal = j.checkpoint?.registration_proposal;
-  return !!proposal?.validated_at && approvalAvailable(j) && (proposal.price_approved === true ||
-    registrationRequests.get(j.id) === proposal.validated_at);
+  const cp=j.checkpoint||{}, proposal=cp.registration_proposal;
+  const retainedVariation=j.status==='draft' && !j.asin && !cp.listing_attempted &&
+    cp.node_variation_review===true && proposal?.node===true && proposal.kind==='variation' &&
+    proposal.confirmed===false && (proposal.price_revision??null)===(cp.node_price_revision??null);
+  // The server returns only exact price/token/revision matches authorized by an active admin.
+  return !!proposal?.validated_at && (approvalAvailable(j)||retainedVariation) &&
+    registrationRequests.get(j.id)===proposal.validated_at;
 }
 
 function previewMissing(prep) {
@@ -267,7 +281,7 @@ function jobView(j) {
   if (j.checkpoint?.node_disposition_reprepare && j.last_error)
     return {group:'attention',step:0,label:'復活後の登録準備を確認',next:j.last_error,cta:'詳細を見る'};
   const progress = registrationView(j);
-  return imageLabel(j) ? {...progress, group:'attention', imageAction:true,
+  return imageLabel(j) && !savedCorrectionPending(j) && !variationBatchPending(j) && !(j.status==='draft' && j.checkpoint?.node_preflight_resume===true) ? {...progress, group:'attention', imageAction:true,
     cta:'画像修正内容を見る', target:'detailImage'} : progress;
 }
 function registrationView(j) {
@@ -285,6 +299,7 @@ function registrationView(j) {
     return view('attention',1,outcomes[progress?.outcome] || '既存商品を照合できません',actionGuidance(j));
   if (j.status === 'completed' || j.status === 'needs_review')
     return view('attention',3,aplusLabel(j) || '登録状況を要確認', actionGuidance(j));
+  if (savedCorrectionPending(j)) return view('waiting',1,'修正を受け付けました','自動で再検証します。操作は不要です。');
   if (variationBatchPending(j)) return view('waiting',1,'子SKUの修正内容を再検証中','グループ全体を確認しています。');
   // A completed validation requiring human input takes precedence over stale queue indicators.
   if (j.status === 'draft' && !j.asin && !cp.listing_attempted &&
@@ -1249,6 +1264,7 @@ function addPrices(parent,j,editable) {
     single || p?.price ? [[j.our_sku,single || {price:p.price}]] : [];
   const inputs = new Map();
   const group = cp.node_variation;
+  if(!editable && p?.node===true && p.confirmed===false && j.status==='draft') parent.append(node('p',priceApproved(j)?'価格承認済み：販売価格が変わらなければ再承認は不要です。':'価格承認待ち：必須項目の検証後に承認してください。','muted'));
   const children = (group?.items ?? []).filter(item => item.ourSku);
   if (children.length) {
     parent.append(node('h3','バリエーション商品（'+children.length+'種類）'));
@@ -1480,15 +1496,14 @@ function variationSpecReview(j) {
       !(detail.fields?.length || detail.childReviews?.some(r=>r.fields?.length))) return null;
   const matches=(cp.node_variation?.items || []).filter(i=>i.ourSku===detail.childSku);
   if(matches.length!==1) return null;
-  return {detail,item:matches[0],label:cp.node_variation.labels?.[cp.node_variation.items.indexOf(matches[0])]};
+  return {detail,item:matches[0],label:cp.node_variation.labels?.[cp.node_variation.items.filter(i=>i.ourSku).indexOf(matches[0])]};
 }
 
 const variationScans = new Set();
 function variationBatchPending(j) {
   const m=j.checkpoint?.node_child_spec_recheck;
   return j.status==='draft' && !j.asin && j.checkpoint?.node_variation_review &&
-    (activeSubmissions.has(j.id) && variationBatchJobs.has(j.id) ||
-      m?.saved_at && (!m.claimed_at || Date.now()-Date.parse(m.saved_at)<300000));
+    !!(m?.saved_at && (!m.claimed_at || j.checkpoint.node_preflight_resume===true));
 }
 const variationBatchJobs=new Set();
 async function addVariationBatchConfirmation(parent,j) {
@@ -1581,6 +1596,8 @@ async function addVariationBatchConfirmation(parent,j) {
       const response=await operationRpc('save_oem_variation_group_specs',{target_job:j.id,expected_updated_at:j.updated_at,child_attributes:attrs});
       if(response.error)throw response.error;
       saved=true;delete form.dataset.dirty;
+      if(actor!==activeUserId)return;
+      markCorrectionSaved(j);
       activeTab='waiting';reviewGroup='all';catalogMode=false;if($('detail').open)$('detail').close();render();saveView();
       result.textContent='修正を保存しました。バックグラウンドで再検証します。';
       // Durable Supabase queue picks up the saved confirmation; no browser-side invocation is required.
@@ -1592,8 +1609,10 @@ async function addVariationBatchConfirmation(parent,j) {
           // Fetch fresh checkpoint before choosing the destination tab; do not leave the group hidden behind a filter.
           await load();
           const current=jobs.find(x=>x.id===j.id);
-          if(current){
-            activeTab=jobView(current).group;reviewGroup='all';catalogMode=false;
+          if(current && activeTab==='waiting'){
+            const destination=jobView(current).group;
+            if(destination!=='preparing')activeTab=destination;
+            reviewGroup='all';catalogMode=false;
             if($('detail').open&&detailJobId===j.id)openDetail(current);
             render();saveView();
           }
@@ -1879,7 +1898,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
       }
       if (actor !== activeUserId) return;
       if(!childReview) specQueued.set(j.id,Date.now());
-      if(correction||childReview||resolution){activeTab='waiting';reviewGroup='all';catalogMode=false;if($('detail').open)$('detail').close();}
+      if(correction||childReview||resolution){markCorrectionSaved(j);activeTab='waiting';reviewGroup='all';catalogMode=false;if($('detail').open)$('detail').close();render();}
       saveView();
       if (form.isConnected) {
         button.remove();
@@ -1916,7 +1935,7 @@ async function allVisibleJobs(){
     if(data.length<200)return {data:rows};
   }
 }
-async function load(){const g=++generation;const {data,error}=await allVisibleJobs();if(g!==generation)return;if(error){msg('商品取得失敗：'+error.message);return}const req=await db.from('listing_preparation_requests').select('job_id');if(g!==generation)return;if(req.error){msg('依頼状況取得失敗：'+req.error.message);return}requests=new Set((req.data||[]).map(x=>x.job_id));const rr=await db.from('listing_registration_requests').select('job_id,validated_at');if(g!==generation)return;if(rr.error){msg('登録依頼取得失敗：'+rr.error.message);return}registrationRequests=new Map((rr.data||[]).map(x=>[x.job_id,x.validated_at]));const receipts=await db.from('listing_spec_confirmations').select('job_id,created_at');if(g!==generation)return;if(receipts.error){msg('仕様の送信状況を取得できません：'+receipts.error.message);return}const previous=jobs.find(j=>j.id===detailJobId);const previousView=previous&&jobView(previous);specReceipts=new Map((receipts.data||[]).map(row=>[row.job_id,row]));jobs=data||[];render();void loadCatalog();const current=jobs.find(j=>j.id===detailJobId);if($('detail').open&&!current&&!detailJobId?.startsWith('catalog:'))$('detail').close();if($('detail').open&&current){updateWorkflow(current);if($('detailProgress'))$('detailProgress').textContent='状況：'+jobView(current).label;if($('detailError')){const issue=current.checkpoint?.node_review_detail ? '' : errorLabel(current);$('detailError').textContent='確認事項：'+issue;$('detailError').hidden=!issue;}if($('detailAplusSteps'))renderAplusSteps($('detailAplusSteps'),current);if($('detailAplus'))$('detailAplus').textContent='A+：'+(aplusLabel(current)||current.aplus_status||'進捗なし');if($('detailImage'))$('detailImage').textContent='メイン画像：'+(imageLabel(current)||'修正待ちなし');const proposalChanged=previous?.checkpoint?.registration_proposal?.validated_at!==current.checkpoint?.registration_proposal?.validated_at;const resultChanged=(current.checkpoint?.node_variation_review&&previous?.updated_at!==current.updated_at)||previous?.checkpoint?.node_master_snapshot?.synced_at!==current.checkpoint?.node_master_snapshot?.synced_at||previous?.checkpoint?.node_master_refresh_requested!==current.checkpoint?.node_master_refresh_requested||previous?.checkpoint?.node_master_refresh_error!==current.checkpoint?.node_master_refresh_error||previous?.checkpoint?.node_review_detail?.evidence!==current.checkpoint?.node_review_detail?.evidence||previousView?.label!==jobView(current).label||previous?.checkpoint?.node_progress?.at!==current.checkpoint?.node_progress?.at||previous?.checkpoint?.node_price_revision!==current.checkpoint?.node_price_revision||previous?.checkpoint?.node_price_checked_revision!==current.checkpoint?.node_price_checked_revision||previous?.checkpoint?.preparation_checked_at!==current.checkpoint?.preparation_checked_at||previous?.status!==current.status||coverId(previous ?? {})!==coverId(current);if((proposalChanged||resultChanged)&&(!$('fields').querySelector('form[data-dirty]')||current.status!=='draft'&&current.status!=='ready'||jobView(current).group==='waiting'))openDetail(current);}}
+async function load(){const g=++generation;const {data,error}=await allVisibleJobs();if(g!==generation)return;if(error){msg('商品取得失敗：'+error.message);return}const req=await db.from('listing_preparation_requests').select('job_id');if(g!==generation)return;if(req.error){msg('依頼状況取得失敗：'+req.error.message);return}requests=new Set((req.data||[]).map(x=>x.job_id));const rr=await db.rpc('get_oem_valid_registration_approvals');if(g!==generation)return;if(rr.error){msg('登録依頼取得失敗：'+rr.error.message);return}registrationRequests=new Map((rr.data||[]).map(x=>[x.job_id,x.validated_at]));const receipts=await db.from('listing_spec_confirmations').select('job_id,created_at');if(g!==generation)return;if(receipts.error){msg('仕様の送信状況を取得できません：'+receipts.error.message);return}const previous=jobs.find(j=>j.id===detailJobId);const previousView=previous&&jobView(previous);specReceipts=new Map((receipts.data||[]).map(row=>[row.job_id,row]));jobs=data||[];render();void loadCatalog();const current=jobs.find(j=>j.id===detailJobId);if($('detail').open&&!current&&!detailJobId?.startsWith('catalog:'))$('detail').close();if($('detail').open&&current){updateWorkflow(current);if($('detailProgress'))$('detailProgress').textContent='状況：'+jobView(current).label;if($('detailError')){const issue=current.checkpoint?.node_review_detail ? '' : errorLabel(current);$('detailError').textContent='確認事項：'+issue;$('detailError').hidden=!issue;}if($('detailAplusSteps'))renderAplusSteps($('detailAplusSteps'),current);if($('detailAplus'))$('detailAplus').textContent='A+：'+(aplusLabel(current)||current.aplus_status||'進捗なし');if($('detailImage'))$('detailImage').textContent='メイン画像：'+(imageLabel(current)||'修正待ちなし');const proposalChanged=previous?.checkpoint?.registration_proposal?.validated_at!==current.checkpoint?.registration_proposal?.validated_at;const resultChanged=(current.checkpoint?.node_variation_review&&previous?.updated_at!==current.updated_at)||previous?.checkpoint?.node_master_snapshot?.synced_at!==current.checkpoint?.node_master_snapshot?.synced_at||previous?.checkpoint?.node_master_refresh_requested!==current.checkpoint?.node_master_refresh_requested||previous?.checkpoint?.node_master_refresh_error!==current.checkpoint?.node_master_refresh_error||previous?.checkpoint?.node_review_detail?.evidence!==current.checkpoint?.node_review_detail?.evidence||previousView?.label!==jobView(current).label||previous?.checkpoint?.node_progress?.at!==current.checkpoint?.node_progress?.at||previous?.checkpoint?.node_price_revision!==current.checkpoint?.node_price_revision||previous?.checkpoint?.node_price_checked_revision!==current.checkpoint?.node_price_checked_revision||previous?.checkpoint?.preparation_checked_at!==current.checkpoint?.preparation_checked_at||previous?.status!==current.status||coverId(previous ?? {})!==coverId(current);if((proposalChanged||resultChanged)&&(!$('fields').querySelector('form[data-dirty]')||current.status!=='draft'&&current.status!=='ready'||jobView(current).group==='waiting'))openDetail(current);}}
 
 function renderAiBudget(d){
  const money=v=>'$'+Number(v??0).toFixed(4);
@@ -1946,7 +1965,7 @@ $('aiBudgetForm').addEventListener('submit',async e=>{
  try{const {data,error}=await db.rpc('set_oem_ai_budget',{p_budget:amount});if(g!==generation||!isAdmin)return;if(error||!data)throw Error('更新失敗');renderAiBudget(data);}
  catch(e){if(g===generation&&isAdmin){$('aiBudgetWarning').textContent='予算を変更できませんでした。再取得してください。';}}
 });
-async function session(s){$('feesLink').hidden=true;$('aiBudgetPanel').hidden=true;$('aiBudgetPanel').open=false;$('aiBudgetSummary').textContent='';$('aiBudgetWarning').textContent='';$('aiBudgetStores').replaceChildren();$('aiBudgetNote').textContent='';$('aiBudgetInput').value='';$('aiBudgetSave').disabled=true;++generation;activeUserId=null;isAdmin=false;$('adsOAuthLink').hidden=true;jobs=[];catalogMode=false;reviewGroup='all';catalogRows=[];catalogStats=[];catalogTimes=[];catalogLoadedAt=0;retirementSelection.clear();masterRetireSelected.clear();$('masterRetirePanel').hidden=true;retirementBlockedKeys.clear();$('retirementPanel').hidden=true;requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();localQueued.clear();applicationPrices.clear();activeSubmissions.clear();restoreScroll=null;detailScroll=null;$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('aiBudgetPanel').hidden=!isAdmin;$('feesLink').hidden=!isAdmin;$('adsOAuthLink').hidden=!isAdmin;$('profile').textContent=data.display_name+' さん';$('app').hidden=false;restoreView();await load();if(restoreScroll!=null){const scroll=restoreScroll;restoreScroll=null;window.scrollTo(0,scroll);}}
+async function session(s){$('feesLink').hidden=true;$('aiBudgetPanel').hidden=true;$('aiBudgetPanel').open=false;$('aiBudgetSummary').textContent='';$('aiBudgetWarning').textContent='';$('aiBudgetStores').replaceChildren();$('aiBudgetNote').textContent='';$('aiBudgetInput').value='';$('aiBudgetSave').disabled=true;++generation;activeUserId=null;isAdmin=false;$('adsOAuthLink').hidden=true;jobs=[];catalogMode=false;reviewGroup='all';catalogRows=[];catalogStats=[];catalogTimes=[];catalogLoadedAt=0;retirementSelection.clear();masterRetireSelected.clear();$('masterRetirePanel').hidden=true;retirementBlockedKeys.clear();$('retirementPanel').hidden=true;requests.clear();registrationRequests.clear();specReceipts.clear();specQueued.clear();savedCorrections.clear();localQueued.clear();applicationPrices.clear();activeSubmissions.clear();restoreScroll=null;detailScroll=null;$('detail').close();$('fields').replaceChildren();$('items').replaceChildren();$('app').hidden=true;$('login').hidden=!!s;$('logout').hidden=!s;msg();if(!s)return;const g=generation;const {data,error}=await db.from('staff_profiles').select('display_name,role,active').eq('user_id',s.user.id).maybeSingle();if(g!==generation)return;if(error||!data?.active){msg('スタッフ権限が未設定です。管理者に確認してください。');return}activeUserId=s.user.id;isAdmin=data.role==='admin';$('aiBudgetPanel').hidden=!isAdmin;$('feesLink').hidden=!isAdmin;$('adsOAuthLink').hidden=!isAdmin;$('profile').textContent=data.display_name+' さん';$('app').hidden=false;restoreView();await load();if(restoreScroll!=null){const scroll=restoreScroll;restoreScroll=null;window.scrollTo(0,scroll);}}
 $('loginForm').onsubmit=async e=>{e.preventDefault();msg();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)msg('ログイン失敗：'+error.message);else $('password').value=''}finally{b.disabled=false}};
 $('logout').onclick=async()=>{const {error}=await db.auth.signOut();if(error)msg(error.message)};
 async function refresh(){
