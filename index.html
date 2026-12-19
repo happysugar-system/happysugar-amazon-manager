@@ -1505,16 +1505,18 @@ async function addVariationBatchConfirmation(parent,j) {
     const record=cp.node_child_spec_confirmations?.[item.ourSku];
     return record?.jan===item.jan && record?.sku===item.sku ? record.specs||{} : {};
   };
-  for(const [index,item] of group.items.entries()){
+  for(const [index,item] of group.items.filter(item=>item.ourSku).entries()){
     const section=node('div','','review-price-details');
-    section.append(node('h3',(group.labels?.[index]||'')+' ／ '+item.ourSku));
+    section.append(node('h3','バリエーション '+(index+1)+'：'+(group.labels?.[index]||'')+' ／ '+item.ourSku));
+    const photo=thumbnail({...j,our_sku:item.ourSku});if(photo)section.append(photo);
     const r=full?detail.childReviews.find(r=>r.childSku===item.ourSku):null;
     const saved=savedFor(item);
     if(!full) section.append(node('p','不足項目を確認中','muted'));
     else if(!r) section.append(node('p','必須項目の追加修正なし','muted'));
     else if(!r.fields?.length) section.append(node('p','入力では解決できない確認事項：'+(r.issues||[]).map(i=>i.field+' '+i.reason).join(' ／ '),'error'));
     const savedLabels={length_cm:'長さ（cm）',width_cm:'幅（cm）',height_cm:'高さ（cm）',depth_cm:'奥行き（cm）',thickness_cm:'厚さ（cm）',size:'サイズ'};
-    if(Object.keys(saved).length) section.append(node('p','保存済み：'+Object.entries(saved).map(([k,v])=>(savedLabels[k]||k)+'：'+v).join(' ／ '),'muted'));
+    if(r?.safety){section.append(node('p','危険物規制は実物・素材・同梱品を確認して選択してください。','muted'));for(const evidence of r.safety.evidence||[])section.append(node('p',evidence.field+'：'+evidence.context));if(r.safety.documentsRequired)section.append(node('p','Amazon指定の安全書類の提出が必要です。','error'));}
+    if(Object.keys(saved).length) section.append(node('p','保存済み：'+Object.entries(saved).map(([k,v])=>(savedLabels[k]||(k.startsWith('safety_declaration_')?'危険物規制':k))+'：'+v).join(' ／ '),'muted'));
     if(r?.fields?.length){
       const inputs=new Map();controls.set(item.ourSku,inputs);
       for(const d of r.fields){
