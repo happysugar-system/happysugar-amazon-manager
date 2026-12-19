@@ -1248,6 +1248,12 @@ function addPrices(parent,j,editable) {
   const rows = variation.length ? variation.map(item => [item.ourSku,item.pricing]) :
     single || p?.price ? [[j.our_sku,single || {price:p.price}]] : [];
   const inputs = new Map();
+  const group = cp.node_variation;
+  const children = (group?.items ?? []).filter(item => item.ourSku);
+  if (children.length) {
+    parent.append(node('h3','バリエーション商品（'+children.length+'種類）'));
+    parent.append(node('p','親SKU：'+(group.key ?? '未取得'),'muted'));
+  }
   if (!rows.length) parent.append(node('p','販売価格・利益は未計算です。価格計算結果の取得が必要です。','muted'));
   const yen = value => Number.isFinite(value) ? Math.round(value).toLocaleString('ja-JP')+'円' : '未取得';
   for (const [sku, price] of rows) {
@@ -1258,7 +1264,14 @@ function addPrices(parent,j,editable) {
     Object.assign(input,{type:'number',min:'1',max:'100000000',step:'1',required:true,
       value:String(applicationPrices.get(editKey) ?? cp.node_price_settings?.[sku]?.price ?? offered ?? price.price ?? suggested),readOnly:!editable});
     const box = node('div','','price-fields');
-    const label = node('label',rows.length > 1 ? sku+' の販売価格（円）' : '販売価格（円）');
+    const childIndex = children.findIndex(item => item.ourSku === sku);
+    if (childIndex >= 0) {
+      const child = children[childIndex];
+      const color = child.body?.attributes?.color?.[0]?.value;
+      const name = group.labels?.[childIndex] || color || child.label || '名称未取得';
+      box.append(node('h3',name),node('p','子SKU：'+sku,'muted'));
+    }
+    const label = node('label',childIndex >= 0 ? '販売価格（円）' : rows.length > 1 ? sku+' の販売価格（円）' : '販売価格（円）');
     label.append(input);
     const margin = node('p');
     margin.setAttribute('aria-live','polite');
