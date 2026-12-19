@@ -1476,8 +1476,8 @@ async function addConfirmation(parent,j,prep,inline = false) {
   if (aplus) form.append(node('p','既存ASIN '+j.asin+' のA+登録を開始します。'));
   const correction = jobView(j).group === 'attention' && !aplus;
   if(correction) {
-    const priceDetails=node('details','','review-price-details');
-    priceDetails.append(node('summary','販売価格・利益の詳細を確認'));
+    const priceDetails=node('div','','review-price-details');
+    priceDetails.append(node('h3','販売価格・利益の詳細'));
     addPrices(priceDetails,j,false);
     form.append(priceDetails);
     form.classList.add('compact-correction');
