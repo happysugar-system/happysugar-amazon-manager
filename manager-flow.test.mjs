@@ -43,3 +43,23 @@ test('finished job wins over a local correction marker',()=>{
  evalIn('markCorrectionSaved('+asJob(job)+')');
  assert.equal(evalIn('jobView('+asJob(j)+').group'),'completed');
 });
+
+vm.runInContext(slice('function variationMembers(', 'const variationScans'),context);
+test('parent placeholder does not shift child names, including SG-GEN-2610-744 format',()=>{
+  const group={items:[{}, {ourSku:'744'}, {ourSku:'745'}],labels:['イエロー','ブルー']};
+  const actual=evalIn('JSON.stringify(variationMembers('+JSON.stringify(group)+').map(x=>[x.item.ourSku,x.label]))');
+  assert.deepEqual(JSON.parse(actual),[['744','イエロー'],['745','ブルー']]);
+});
+test('child-specific Amazon color takes precedence over mismatched labels',()=>{
+  const group={items:[{ourSku:'a',body:{attributes:{color:[{value:'Sサイズ'}]}}},{ourSku:'b',label:'Lサイズ'}],labels:['不一致']};
+  assert.equal(evalIn('variationMembers('+JSON.stringify(group)+')[0].label'),'Sサイズ');
+  assert.equal(evalIn('variationMembers('+JSON.stringify(group)+')[1].label'),'Lサイズ');
+});
+test('full group with missing representative child still displays batch form',()=>{
+ const j={checkpoint:{node_variation_review:true,node_review_detail:{kind:'variation',childReviews:[{childSku:'b',fields:[{key:'size'}]}]},node_variation:{items:[{ourSku:'a'},{ourSku:'b'}],labels:['S','L']}}};
+ assert.equal(evalIn('variationSpecReview('+JSON.stringify(j)+').item.ourSku'),'b');
+});
+test('copy permits measured dimensions only, never size names, colors, or safety',()=>{
+ for(const key of ['length_cm','width_cm','height_cm','depth_cm','thickness_cm'])assert.equal(evalIn('sharedDimensionKey('+JSON.stringify(key)+')'),true);
+ for(const key of ['size','color','safety_declaration_abc','package_weight_g','material'])assert.equal(evalIn('sharedDimensionKey('+JSON.stringify(key)+')'),false);
+});
