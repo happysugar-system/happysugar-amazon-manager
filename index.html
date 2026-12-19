@@ -83,6 +83,14 @@ dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;paddi
 .compact-correction .review-price-details{border:1px solid #d7e2dd;border-radius:8px;padding:10px 12px}
 .compact-correction .review-price-details summary{cursor:pointer;font-weight:600;color:#176653}
 .compact-correction button[type=submit]{width:100%;min-height:48px;font-weight:700}
+.variation-child{border:1px solid #b8d2c8;border-radius:12px;padding:14px;background:#fff}
+.variation-child-header{display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1px solid #dce9e3;margin-bottom:10px}
+.variation-child-header h3{margin:0;overflow-wrap:anywhere}
+.variation-child-header p{margin:3px 0;font-size:13px;overflow-wrap:anywhere}
+.variation-child-count{font-size:13px;font-weight:600;color:#176653}
+.variation-child-issues{font-size:13px;color:#53655e;margin:4px 0 12px;padding-left:20px}
+.variation-child-issues li{margin:4px 0}
+.variation-child .thumbnail{width:76px;height:76px;flex-shrink:0}
 .compact-reference{margin:2px 0 8px;font-size:12px}
 .compact-reference summary{cursor:pointer;color:#176653}
 .compact-reference select{margin-top:4px}
@@ -1490,13 +1498,31 @@ function addSafetyReview(parent,safety) {
   return {input};
 }
 
+function variationMembers(group) {
+  const items=Array.isArray(group?.items)?group.items:[];
+  const children=items.filter(item=>item?.ourSku);
+  const labels=Array.isArray(group?.labels)?group.labels:[];
+  // Production labels are indexed by children, not by a possible parent placeholder.
+  return children.map((item,index)=>({
+    item,label:item.body?.attributes?.color?.[0]?.value || item.label ||
+      (labels.length===children.length?labels[index]:labels.length===items.length?labels[items.indexOf(item)]:null) || '名称未取得'
+  }));
+}
 function variationSpecReview(j) {
   const cp=j.checkpoint || {}, detail=cp.node_review_detail;
-  if (!cp.node_variation_review || detail?.kind!=='variation' || !detail?.childSku ||
-      !(detail.fields?.length || detail.childReviews?.some(r=>r.fields?.length))) return null;
-  const matches=(cp.node_variation?.items || []).filter(i=>i.ourSku===detail.childSku);
-  if(matches.length!==1) return null;
-  return {detail,item:matches[0],label:cp.node_variation.labels?.[cp.node_variation.items.filter(i=>i.ourSku).indexOf(matches[0])]};
+  if (!cp.node_variation_review || detail?.kind!=='variation') return null;
+  const members=variationMembers(cp.node_variation);
+  if(Array.isArray(detail.childReviews) && detail.childReviews.some(r=>r.fields?.length)){
+    const matches=members.filter(m=>detail.childReviews.some(r=>r.childSku===m.item.ourSku));
+    if(matches.length) return {detail,...matches[0]};
+  }
+  if(!detail?.childSku || !detail.fields?.length) return null;
+  const matches=members.filter(m=>m.item.ourSku===detail.childSku);
+  return matches.length===1 ? {detail,...matches[0]} : null;
+}
+function sharedDimensionKey(key) {
+  // Size names and variation attributes can differ even when actual dimensions match.
+  return /^(length|width|height|depth|thickness)_cm$/.test(key);
 }
 
 const variationScans = new Set();
@@ -1513,22 +1539,34 @@ async function addVariationBatchConfirmation(parent,j) {
   form.id='registrationReview';
   const result=node('p','','error');result.setAttribute('role','status');
   const controls=new Map();
-  form.append(node('h3','子SKUの必須項目を一括修正'));
-  const prices=node('div','','review-price-details');
-  prices.append(node('h3','販売価格・利益の詳細'));addPrices(prices,j,false);form.append(prices);
+  const members=variationMembers(group);
+  const requiredCount=full?detail.childReviews.reduce((n,r)=>n+(r.fields?.length||0),0):0;
+  const childCount=full?detail.childReviews.filter(r=>r.fields?.length).length:0;
+  form.append(node('h3','バリエーション一括修正（'+members.length+'種類）'));
+  if(full)form.append(node('p','入力が必要：'+childCount+'種類 ／ '+requiredCount+'項目','variation-child-count'));
+  const prices=node('details','','review-price-details');
+  prices.append(node('summary','販売価格・利益の詳細'));addPrices(prices,j,false);form.append(prices);
   const savedFor=item=>{
     const record=cp.node_child_spec_confirmations?.[item.ourSku];
     return record?.jan===item.jan && record?.sku===item.sku ? record.specs||{} : {};
   };
-  for(const [index,item] of group.items.filter(item=>item.ourSku).entries()){
-    const section=node('div','','review-price-details');
-    section.append(node('h3','バリエーション '+(index+1)+'：'+(group.labels?.[index]||'')+' ／ '+item.ourSku));
-    const photo=thumbnail({...j,our_sku:item.ourSku});if(photo)section.append(photo);
+  for(const [index,{item,label:name}] of members.entries()){
+    const section=node('section','','variation-child');
+    const header=node('div','','variation-child-header');
+    // Never show the representative child's photo as a different child's image.
+    const photo=thumbnail({our_sku:item.ourSku,checkpoint:{node_variation:{items:[item]}}});
+    if(photo){photo.alt=name+'の商品画像';header.append(photo);}
+    const identity=node('div');
+    identity.append(node('h3',(index+1)+' / '+members.length+'　'+name),node('p','子SKU：'+item.ourSku));
+    header.append(identity);section.append(header);
     const r=full?detail.childReviews.find(r=>r.childSku===item.ourSku):null;
     const saved=savedFor(item);
     if(!full) section.append(node('p','不足項目を確認中','muted'));
     else if(!r) section.append(node('p','必須項目の追加修正なし','muted'));
-    else if(!r.fields?.length) section.append(node('p','入力では解決できない確認事項：'+(r.issues||[]).map(i=>i.field+' '+i.reason).join(' ／ '),'error'));
+    else {
+      section.append(node('p',r.fields?.length?'入力が必要：'+r.fields.length+'項目':'入力では解決できない確認事項',r.fields?.length?'variation-child-count':'error'));
+      if(r.issues?.length){const issues=node('ul','','variation-child-issues');for(const issue of r.issues)issues.append(node('li',issue.field+'：'+issue.reason));section.append(issues);}
+    }
     const savedLabels={length_cm:'長さ（cm）',width_cm:'幅（cm）',height_cm:'高さ（cm）',depth_cm:'奥行き（cm）',thickness_cm:'厚さ（cm）',size:'サイズ'};
     if(r?.safety){section.append(node('p','危険物規制は実物・素材・同梱品を確認して選択してください。','muted'));for(const evidence of r.safety.evidence||[])section.append(node('p',evidence.field+'：'+evidence.context));if(r.safety.documentsRequired)section.append(node('p','Amazon指定の安全書類の提出が必要です。','error'));}
     if(Object.keys(saved).length) section.append(node('p','保存済み：'+Object.entries(saved).map(([k,v])=>(savedLabels[k]||(k.startsWith('safety_declaration_')?'危険物規制':k))+'：'+v).join(' ／ '),'muted'));
@@ -1562,23 +1600,24 @@ async function addVariationBatchConfirmation(parent,j) {
       }
     }
     // Copy explicitly confirmed common dimensions, never color or any other variation attribute.
-    const copy=node('button','この子SKUと同じ本体寸法を他の子SKUに入力');copy.type='button';
+    const copy=node('button','他の子SKUすべての本体寸法の空欄にコピー');copy.type='button';
     copy.onclick=()=>{
+      if(!confirm('すべての対象子SKUの本体寸法が同じ場合のみコピーしてください。コピーしますか？'))return;
       const values=new Map(Object.entries(saved));
       for(const [k,input] of controls.get(item.ourSku)||[])if(input.value.trim()&&input.checkValidity())values.set(k,input.value);
       let count=0;
       for(const [sku,inputs] of controls)if(sku!==item.ourSku)for(const [k,input] of inputs){
-        if(!/^(length|width|height|depth|thickness)_cm$|^size$/.test(k)||!values.has(k))continue;
+        if(!sharedDimensionKey(k)||!values.has(k))continue;
         if(input.value.trim())continue;
         const old=input.value;input.value=String(values.get(k));
         if(input.value&&input.checkValidity()){count++;input.dispatchEvent(new Event('input',{bubbles:true}));}else input.value=old;
       }
       result.textContent=count?count+'項目を入力しました。実物に合うか確認してください。':'コピーできる空欄の共通寸法がありません。';
     };
-    if(full && (r?.fields?.length||Object.keys(saved).length))section.append(copy);
+    if(full && (r?.fields?.some(d=>sharedDimensionKey(d.key))||Object.keys(saved).some(sharedDimensionKey)))section.append(copy);
     form.append(section);
   }
-  form.append(node('p','競合参考値は自社商品と同じ仕様の場合のみ選択してください。共通寸法を入力した後も子SKUごとに編集できます。','muted'));
+  form.append(node('p','競合参考値は実物と一致する場合のみ使用してください。寸法コピーは同じ実寸の場合のみ使い、サイズ名・色・危険物規制は子SKUごとに確認してください。','muted'));
   const button=node('button',full?'一括修正して再申請':'全子SKUの不足項目を確認');button.type='submit';
   form.append(button,result);parent.append(form);
   if(full&&!controls.size){button.disabled=true;result.textContent='入力可能な不足項目がありません。上の確認事項を確認してください。';return;}
