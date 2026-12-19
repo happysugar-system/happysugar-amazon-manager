@@ -1247,6 +1247,7 @@ function addPrices(parent,j,editable) {
   const rows = variation.length ? variation.map(item => [item.ourSku,item.pricing]) :
     single || p?.price ? [[j.our_sku,single || {price:p.price}]] : [];
   const inputs = new Map();
+  if (!rows.length) parent.append(node('p','販売価格・利益は未計算です。価格計算結果の取得が必要です。','muted'));
   const yen = value => Number.isFinite(value) ? Math.round(value).toLocaleString('ja-JP')+'円' : '未取得';
   for (const [sku, price] of rows) {
     const suggested = price.recommendedPrice ?? price.price;
