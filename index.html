@@ -1544,8 +1544,8 @@ async function addVariationBatchConfirmation(parent,j) {
   const childCount=full?detail.childReviews.filter(r=>r.fields?.length).length:0;
   form.append(node('h3','バリエーション一括修正（'+members.length+'種類）'));
   if(full)form.append(node('p','入力が必要：'+childCount+'種類 ／ '+requiredCount+'項目','variation-child-count'));
-  const prices=node('details','','review-price-details');
-  prices.append(node('summary','販売価格・利益の詳細'));addPrices(prices,j,false);form.append(prices);
+  const prices=node('div','','review-price-details');
+  prices.append(node('h3','販売価格・利益の詳細'));addPrices(prices,j,false);form.append(prices);
   const savedFor=item=>{
     const record=cp.node_child_spec_confirmations?.[item.ourSku];
     return record?.jan===item.jan && record?.sku===item.sku ? record.specs||{} : {};
