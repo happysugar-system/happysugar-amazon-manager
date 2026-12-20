@@ -1289,6 +1289,7 @@ function addPrices(parent,j,editable) {
   }
   if (!rows.length) parent.append(node('p','販売価格・利益は未計算です。価格計算結果の取得が必要です。','muted'));
   const yen = value => Number.isFinite(value) ? Math.round(value).toLocaleString('ja-JP')+'円' : '未取得';
+  const priceCompetitorSource=editable && rows.length ? competitorSource(j) : null;
   for (const [sku, price] of rows) {
     const suggested = price.recommendedPrice ?? price.price;
     const offered = sku === j.our_sku ? p?.price : p?.children?.find(child=>child.ourSku===sku)?.price;
@@ -1345,7 +1346,9 @@ function addPrices(parent,j,editable) {
     };
     input.addEventListener('input',()=>{applicationPrices.set(editKey,input.value);showMargin();});
     showMargin();
-    box.append(node('p','推奨価格 '+yen(suggested)+' ／ 競合 '+yen(price.competitorPrice)),label,margin);
+    box.append(node('p','推奨価格 '+yen(suggested)+' ／ 競合 '+yen(price.competitorPrice)));
+    if(priceCompetitorSource)addCompetitorLink(box,j,children[childIndex] ?? {pricing:price},priceCompetitorSource,true);
+    box.append(label,margin);
     const comparison=price.livePricingComparison?.feeSource==='exact_quotes'?price.livePricingComparison:price.sharedPricingComparison?.status==='compared'?price.sharedPricingComparison.candidate:null;
     if(!['verified_schedule','estimated_schedule'].includes(price.pricingEngine) && comparison && Number.isFinite(comparison.price) && Number.isFinite(comparison.profitRate)){
       const detail=node('p','','muted');
