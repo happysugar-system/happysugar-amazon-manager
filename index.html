@@ -1272,6 +1272,41 @@ function addQuantityResolution(parent, detail) {
     corrected_title:title.disabled ? null : title.value.trim()});
 }
 
+function addManualCompetitorPrice(box,j,sku,item,sourcePromise,editable) {
+  const wrap=node('div','','competitor-actions');
+  box.append(wrap);
+  void sourcePromise.then(async source=>{
+    const ref=competitorLinkValue(j,item,source);
+    if(!ref||ref.shared){wrap.append(node('p','子商品固有の競合ASINが必要です。','muted'));return;}
+    const asin=ref.url.split('/').pop();
+    const status=node('p','','muted');
+    const key={job_id:j.id,sku,asin};
+    const input=node('input');
+    Object.assign(input,{type:'number',min:'1',max:'100000000',step:'1',placeholder:'競合価格（円）'});
+    const save=node('button','競合価格を保存');save.type='button';
+    const read=async()=>{
+      const {data,error}=await db.from('oem_manual_competitor_prices').select('price,updated_at').match(key).maybeSingle();
+      if(error){status.textContent='競合価格の読込に失敗しました。';return false;}
+      if(data){input.value=String(data.price);status.textContent='手動入力：'+data.price.toLocaleString('ja-JP')+'円 ／ '+new Date(data.updated_at).toLocaleString('ja-JP');}
+      else status.textContent='手動価格：未入力';
+      return true;
+    };
+    wrap.append(status);
+    if(editable&&j.status==='draft'){
+      const label=node('label','競合価格（自社販売価格とは別）');label.append(input);
+      wrap.append(label,save);save.disabled=true;
+      save.addEventListener('click',async()=>{
+        const price=Number(input.value);
+        if(!Number.isSafeInteger(price)||price<1||price>100000000){status.textContent='正しい円価格を入力してください。';return;}
+        save.disabled=true;
+        try{const {error}=await db.from('oem_manual_competitor_prices').upsert({...key,price,updated_at:new Date().toISOString()},{onConflict:'job_id,sku,asin'});
+          if(error)throw error;await read();
+        }catch{status.textContent='保存できませんでした。権限または商品状態を確認してください。';}finally{save.disabled=false;}
+      });
+    }
+    try{const ok=await read();save.disabled=!ok;}catch{status.textContent='競合価格の読込に失敗しました。';}
+  }).catch(()=>{wrap.append(node('p','競合情報の取得に失敗しました。','muted'));});
+}
 function addPrices(parent,j,editable) {
   const cp = j.checkpoint || {};
   const p = cp.registration_proposal;
@@ -1289,7 +1324,7 @@ function addPrices(parent,j,editable) {
   }
   if (!rows.length) parent.append(node('p','販売価格・利益は未計算です。価格計算結果の取得が必要です。','muted'));
   const yen = value => Number.isFinite(value) ? Math.round(value).toLocaleString('ja-JP')+'円' : '未取得';
-  const priceCompetitorSource=editable && rows.length ? competitorSource(j) : null;
+  const priceCompetitorSource=rows.length ? competitorSource(j) : null;
   for (const [sku, price] of rows) {
     const suggested = price.recommendedPrice ?? price.price;
     const offered = sku === j.our_sku ? p?.price : p?.children?.find(child=>child.ourSku===sku)?.price;
@@ -1347,7 +1382,7 @@ function addPrices(parent,j,editable) {
     input.addEventListener('input',()=>{applicationPrices.set(editKey,input.value);showMargin();});
     showMargin();
     box.append(node('p','推奨価格 '+yen(suggested)+' ／ 競合 '+yen(price.competitorPrice)));
-    if(priceCompetitorSource)addCompetitorLink(box,j,children[childIndex] ?? {pricing:price},priceCompetitorSource,true);
+    if(priceCompetitorSource){const item=children[childIndex] ?? {pricing:price};addCompetitorLink(box,j,item,priceCompetitorSource,true);addManualCompetitorPrice(box,j,sku,item,priceCompetitorSource,editable);}
     box.append(label,margin);
     const comparison=price.livePricingComparison?.feeSource==='exact_quotes'?price.livePricingComparison:price.sharedPricingComparison?.status==='compared'?price.sharedPricingComparison.candidate:null;
     if(!['verified_schedule','estimated_schedule'].includes(price.pricingEngine) && comparison && Number.isFinite(comparison.price) && Number.isFinite(comparison.profitRate)){
