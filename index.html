@@ -1295,6 +1295,18 @@ function addManualCompetitorPrice(box,j,sku,item,sourcePromise,editable) {
     if(editable&&j.status==='draft'){
       const label=node('label','競合価格（自社販売価格とは別）');label.append(input);
       wrap.append(label,save);save.disabled=true;
+      const refresh=node('button','競合価格を再取得');refresh.type='button';wrap.append(refresh);
+      refresh.addEventListener('click',async()=>{
+        refresh.disabled=true;status.textContent='Amazonから競合価格を取得中…';
+        try{
+          const {data,error}=await db.functions.invoke('oem-competitor-price-refresh',{body:{job_id:j.id,sku,asin}});
+          if(error||data?.error)throw Error('取得失敗');
+          const result=data?.items?.find(x=>x.asin===asin);
+          if(!Number.isSafeInteger(result?.price)||result.price<=0){status.textContent='Amazonから価格が返りませんでした。保存済み価格は変更していません。';return;}
+          status.textContent='Amazon取得価格：'+result.price.toLocaleString('ja-JP')+'円 ／ '+new Date().toLocaleString('ja-JP')+'（未保存）';
+          input.value=String(result.price);
+        }catch{status.textContent='再取得できませんでした。時間をおいて再試行してください。';}finally{refresh.disabled=false;}
+      });
       save.addEventListener('click',async()=>{
         const price=Number(input.value);
         if(!Number.isSafeInteger(price)||price<1||price>100000000){status.textContent='正しい円価格を入力してください。';return;}
