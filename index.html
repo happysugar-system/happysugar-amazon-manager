@@ -1548,12 +1548,22 @@ function addCompetitorLink(parent,j,item,sourcePromise,showMissing=false) {
   show(j.source_data);
   void sourcePromise.then(source=>{if(wrap.isConnected)show(source);});
 }
-const fieldLabels={care_instructions:'お手入れ・取り扱い方法',fabric_type:'素材・繊維の種類',weight_classification:'重量分類（生地の厚さ・重さ）',specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
+const fieldLabels={subject_keyword:'検索用キーワード（Amazon追加項目）',generic_keyword:'検索キーワード',target_audience_keyword:'対象のお客様（検索キーワードとは別）',material_composition:'素材構成・混紡率',safety_warning:'安全上の注意事項',recommended_browse_nodes:'Amazon商品カテゴリ',care_instructions:'お手入れ・取り扱い方法',fabric_type:'素材・繊維の種類',weight_classification:'重量分類（生地の厚さ・重さ）',specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
 function specFieldLabel(d){return fieldLabels[d.key]||d.label||d.key;}
 function specInputExamples(d,title='',info={}) {
   if(d.type==='boolean'||d.enum?.length||['number','integer'].includes(d.type))return [];
   const common={
     care_instructions:['手洗いのみ','洗濯機洗い可','洗濯不可','乾いた布で拭く','湿らせた布で拭く','ドライクリーニングのみ','漂白剤使用不可','自然乾燥'],
+    material_composition:['ポリエステル100%','綿100%','ナイロン100%','麻100%','ウール100%','シルク100%','ポリエステル混紡','綿混紡'],
+    material_type:['プラスチック','ABS樹脂','ポリプロピレン','シリコーン','ステンレス','鉄','アルミニウム','木材','綿','ポリエステル','ナイロン','ゴム'],
+    target_audience_keyword:['大人','子供','男性','女性','男女兼用','ペットの飼い主'],
+    age_range_description:['乳児','幼児','子供','ティーン','大人'],
+    style:['シンプル','モダン','ナチュラル','クラシック','カジュアル','無地'],
+    item_form:['固形','液体','粉末','ジェル','クリーム','シート','スプレー','布製品'],
+    lifestyle:['日常生活','家庭用','アウトドア','旅行','オフィス','スポーツ'],
+    shell_type:['ハードシェル','ソフトシェル'],
+    shape:['長方形','正方形','円形','楕円形','三角形'],
+    safety_warning:/子供|おもちゃ|小物/.test(title)?['小さな部品は誤飲に注意してください。','保護者の監督のもとで使用してください。','乳幼児の手の届かないところに保管してください。']:/火|加熱|調理/.test(title)?['火気・高温に注意してください。','使用後は十分に冷ましてください。']:['破損や変形がある場合は使用を中止してください。','本来の用途以外に使用しないでください。'],
     fabric_type:['ポリエステル','ナイロン','綿（コットン）','麻（リネン）','レーヨン','ポリウレタン','シルク','ウール','ポリエステル混紡','綿混紡'],
     weight_classification:['軽量','中量','重量'],
     material:['プラスチック','ABS樹脂','ポリプロピレン','シリコーン','ステンレス','鉄','アルミニウム','木材','綿','ポリエステル','ナイロン','ゴム'],
@@ -1567,37 +1577,79 @@ function specInputExamples(d,title='',info={}) {
     specific_uses_for_product:/収納|ケース|ボックス|ラック/.test(title)?['収納','整理整頓','小物保管']:/スタンド|ホルダー/.test(title)?['展示','収納','保持']:/掃除|ブラシ|クリーナー/.test(title)?['清掃','お手入れ']:[],
     directions:/収納|ケース|ボックス/.test(title)?['収納する物を本体に入れて使用する']:/スタンド|ホルダー/.test(title)?['安定した場所に設置して使用する']:[]
   };
-  const known={color:info['色'],size:info['サイズ'],material:info['素材'],fabric_type:info['素材']}[d.key];
+  const known={
+    color:info['色'],size:info['サイズ'],material:info['素材'],material_type:info['素材'],fabric_type:info['素材'],
+    material_composition:info['素材構成'],care_instructions:info['取り扱い方法'],safety_warning:info['安全上の注意'],
+    subject_keyword:info['検索キーワード'],generic_keyword:info['検索キーワード'],
+    target_audience_keyword:info['対象'],recommended_browse_nodes:info['カテゴリID'],ingredients:info['原材料・成分']
+  }[d.key];
   const pet=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title)?({specific_uses_for_product:['噛む遊び','引っ張りっこ','持ってこい遊び','犬とのコミュニケーション'],directions:['飼い主の監督のもとで犬のおもちゃとして使用する','犬と引っ張りっこをして遊ぶ','投げて持ってこい遊びに使用する']}[d.key]||[]):[];
-  const values=[...new Set([...(d.competitorCandidates||[]),known,...pet,...(common[d.key]||[])].filter(v=>typeof v==='string'&&v.trim()))];
-  return values.filter(v=>v.length<=(d.maxLength??500)&&v.length>=(d.minLength??0)&&(!d.pattern||(()=>{try{return new RegExp('^(?:'+d.pattern+')$').test(v)}catch{return true}})()));
+  const values=[...new Set([known,d.value,...(d.competitorCandidates||[]),...pet,...(common[d.key]||[])].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()))];
+  return values.filter(v=>v.length<=(d.maxLength??500)&&v.length>=(d.minLength??0)&&(!d.pattern||(()=>{try{return new RegExp(d.pattern).test(v)}catch{return false}})()));
 }
 // Preserve the original text control as the saved value. The primary select is
 // an explicit user choice, with a free-entry fallback, not an Amazon enum.
+function sourceSpecInfo(j,source,prep={}) {
+  const fields=source?.fields||{};
+  const own=fields['UID（OurSKU）']===j.our_sku && String(fields.JAN||'')===String(j.jan||'') && !!j.jan;
+  // Group copy is the representative's common listing text; never infer another SKU's own dimensions or color.
+  return {...prep,...(own?{
+    '検索キーワード':fields['検索キーワード'],'素材':fields['素材']||fields['材質']||prep['素材'],
+    '素材構成':fields['素材構成'],'取り扱い方法':fields['取り扱い方法'],'安全上の注意':fields['安全上の注意'],
+    '対象':fields['対象'],'カテゴリID':fields['カテゴリID'],'原材料・成分':fields['原材料・成分']||fields['成分']
+  }:{})};
+}
 function addSpecExamplePicker(label,input,d,title,info) {
   if(input.type!=='text')return false;
   const examples=specInputExamples(d,title,info);
-  if(!examples.length)return false;
-  const saved=input.value;
+  if(input.value && input.checkValidity() && !examples.includes(input.value))examples.unshift(input.value);
+  if(!examples.length){
+    if(d.key==='recommended_browse_nodes')label.append(node('span','Amazonの正しいカテゴリIDを確認してください。カテゴリ名ではなくIDが必要です。','spec-choice-note'));
+    if(d.key==='height_map')label.append(node('span','商品タイプが適切か確認してください。根拠のない値は入力しないでください。','spec-choice-note'));
+    return false;
+  }
   const picker=node('select','','spec-choice');
   picker.required=true;picker.setAttribute('aria-label',specFieldLabel(d)+'の入力候補');
-  // Internal option values are indices, so no legitimate specification can collide with the custom sentinel.
   picker.append(new Option('選択してください',''),...examples.map((v,i)=>new Option(v,String(i))),new Option('その他（自由入力）','custom'));
   label.insertBefore(picker,input);
   input.classList.add('spec-custom-input');
   input.placeholder='実際の商品仕様を入力してください';
   input.setAttribute('aria-label',specFieldLabel(d)+'の自由入力');
-  const apply=(initial=false)=>{
+  // Maintain the saved value, visible choice and validation in sync, including cross-child copy.
+  const sync=()=>{
+    const v=input.value;
+    picker.value=v?(examples.includes(v)?String(examples.indexOf(v)):'custom'):'';
+    input.hidden=picker.value!=='custom';input.required=picker.value==='custom';
+  };
+  const fromPicker=()=>{
     const custom=picker.value==='custom';
     input.hidden=!custom;input.required=custom;
     if(!custom)input.value=picker.value===''?'':examples[Number(picker.value)]??'';
-    if(!initial){input.setCustomValidity('');input.dispatchEvent(new Event('input',{bubbles:true}));if(custom)input.focus();}
+    else if(examples.includes(input.value))input.value='';
+    input.setCustomValidity('');
+    if(custom)input.focus();
+    // Notify the form without re-rendering the picker while the user is typing.
+    picker.dispatchEvent(new Event('input',{bubbles:true}));
   };
-  picker.value=saved?(examples.includes(saved)?String(examples.indexOf(saved)):'custom'):'';
-  apply(true);
-  picker.addEventListener('change',()=>apply());
-  label.append(node('span','入力例です。実際の仕様に合うものを選択してください。','spec-choice-note'));
+  if(!input.value && ['subject_keyword','generic_keyword'].includes(d.key) && examples.includes(info['検索キーワード']?.trim()))input.value=info['検索キーワード'].trim();
+  sync();
+  input._syncSpecPicker=sync;
+  picker.addEventListener('change',fromPicker);
+  label.append(node('span',['subject_keyword','generic_keyword'].includes(d.key)&&info['検索キーワード']?'保存済みの外注シートの検索キーワードを使用できます。':'入力候補です。実際の仕様に合うものを選択してください。','spec-choice-note'));
   return true;
+}
+function numericSpecCandidates(d,title='',info={}) {
+  if(!['number','integer'].includes(d.type))return [];
+  const result=[...(d.competitorCandidates||[]),d.value];
+  // Numeric measurements may only come from explicit evidence; never invent physical measurements or ages.
+  const axis=/^(length|width|height|depth|thickness)_cm$/.exec(d.key)?.[1];
+  if(axis){
+    const t=String(title).normalize('NFKC');
+    if(!/梱包|パッケージ|外箱/.test(t))for(const m of t.matchAll(/(\d+(?:\.\d+)?)\s*[×xX*]\s*(\d+(?:\.\d+)?)\s*[×xX*]\s*(\d+(?:\.\d+)?)\s*(cm|mm)(?![a-z])/gi)){
+      result.push(...m.slice(1,4).map(v=>Number(v)/(m[4].toLowerCase()==='mm'?10:1)));
+    }
+  }
+  return [...new Set(result.filter(v=>v!=null&&String(v).trim()!=='').map(Number).filter(v=>Number.isFinite(v)&&(d.type!=='integer'||Number.isInteger(v))&&(d.min==null||v>=d.min)&&(d.max==null||v<=d.max)&&(!/_(cm|g)$/.test(d.key)||v>0)))].map(String);
 }
 
 function variationMembers(group) {
@@ -1636,6 +1688,9 @@ function variationBatchPending(j) {
 const variationBatchJobs=new Set();
 async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSource(j)) {
   const cp=j.checkpoint, detail=cp.node_review_detail, group=cp.node_variation;
+  const source=await sourcePromise;
+  if(!parent.isConnected)return;
+  const sharedInfo=sourceSpecInfo(j,source);
   const full=Array.isArray(detail.childReviews);
   const form=node('form','','confirmation compact-correction');
   form.id='registrationReview';
@@ -1691,11 +1746,11 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
         }
         input.value=String(saved[d.key]??'');
         const label=node('label',specFieldLabel(d));label.append(input);section.append(label);
-        const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',{});
-        const refs=(d.competitorCandidates||[]).filter(v=>typeof v==='string'&&(!choices||choices.some(([value])=>value===v)));
+        const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',item.ourSku===j.our_sku?sharedInfo:{'検索キーワード':sharedInfo['検索キーワード']});
+        const refs=input.type==='number'?numericSpecCandidates(d,j.title||''): (d.competitorCandidates||[]).filter(v=>typeof v==='string'&&(!choices||choices.some(([value])=>value===v)));
         if(refs.length&&!examplePicker){
-          const picker=node('select');picker.setAttribute('aria-label',(d.label||d.key)+'の競合参考候補');
-          picker.append(new Option('競合参考値',''),...refs.map(v=>new Option(v,v)));
+          const picker=node('select');picker.setAttribute('aria-label',(d.label||d.key)+'の参考候補');
+          picker.append(new Option('参考値から選ぶ',''),...refs.map(v=>new Option(v,v)));
           picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
           const row=node('span','','inline-reference-field');label.insertBefore(row,input);row.append(input,picker);
         }
@@ -1704,7 +1759,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
       }
     }
     // Copy only explicitly confirmed common specifications into blank matching fields.
-    const commonSpecKey=k=>['care_instructions','fabric_type','weight_classification','material','material_type','directions','specific_uses_for_product'].includes(k)||/^safety_declaration_/.test(k);
+    const commonSpecKey=k=>['care_instructions','fabric_type','weight_classification','material','material_type','material_composition','target_audience_keyword','department','subject_keyword','generic_keyword','directions','specific_uses_for_product','safety_warning'].includes(k)||/^safety_declaration_/.test(k);
     if(full && r?.fields?.some(d=>commonSpecKey(d.key))){
       const commonCopy=node('button','入力済みの共通仕様を他のバリエーションにコピー');commonCopy.type='button';
       commonCopy.onclick=()=>{
@@ -1715,7 +1770,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
         for(const [sku,inputs] of controls)if(sku!==item.ourSku)for(const [k,input] of inputs){
           if(!values.has(k)||input.value.trim())continue;
           input.value=values.get(k);
-          if(input.value&&input.checkValidity()){count++;input.dispatchEvent(new Event('input',{bubbles:true}));}else input.value='';
+          if(input.value&&input.checkValidity()){input._syncSpecPicker?.();count++;input.dispatchEvent(new Event('input',{bubbles:true}));}else {input.value='';input._syncSpecPicker?.();}
         }
         result.textContent=count?count+'項目をコピーしました。各商品の仕様を確認してください。':'コピーできる共通仕様の空欄がありません。';
         commonCopy.textContent=count?count+'項目コピー済み（再コピー可能）':'コピーできる空欄なし（再確認）';
@@ -1848,6 +1903,8 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
     }
 
     const saved = data?.specs || {};
+    const specInfo=sourceSpecInfo(j,await (sourcePromise||competitorSource(j)),prep['自社商品情報']||{});
+    if(!form.isConnected)return;
     const pack=prep['価格計算結果']?.packageSize;
     if(fields.some(d=>/^package_(weight_g|length_cm|width_cm|height_cm)$/.test(d.key))){
       specs.append(node('p','梱包情報が不足しているため、FBA手数料を再計算できません。現在の梱包情報は '+(pack||'未登録')+'、入力済み重量は '+(saved.package_weight_g?saved.package_weight_g+'g':'未登録')+' です。実測した不足項目を入力して再申請してください。'));
@@ -1903,7 +1960,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
           }
         }
       }
-      const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',prep['自社商品情報']||{});
+      const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',specInfo);
       const referenceCandidates=(d.competitorCandidates || []).filter(v=>typeof v==='string' && (!choices || choices.some(([value])=>value===v)));
       if(referenceCandidates.length&&!examplePicker){
         const picker=node('select');
