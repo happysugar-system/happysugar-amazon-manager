@@ -63,3 +63,23 @@ test('copy permits measured dimensions only, never size names, colors, or safety
  for(const key of ['length_cm','width_cm','height_cm','depth_cm','thickness_cm'])assert.equal(evalIn('sharedDimensionKey('+JSON.stringify(key)+')'),true);
  for(const key of ['size','color','safety_declaration_abc','package_weight_g','material'])assert.equal(evalIn('sharedDimensionKey('+JSON.stringify(key)+')'),false);
 });
+
+const choiceContext=vm.createContext({URL});
+vm.runInContext(slice('function competitorProductUrl(', 'function variationMembers('),choiceContext);
+const choiceEval=s=>vm.runInContext(s,choiceContext);
+test('competitor opens canonical Japanese Amazon product URL, never arbitrary hosts',()=>{
+  for(const raw of ['B0C9P4RL9S','http://amazon.co.jp/dp/B0C9P4RL9S','amazon.co.jp/item/dp/B0C9P4RL9S?ref=foo'])assert.equal(choiceEval('competitorProductUrl('+JSON.stringify(raw)+')'),'https://www.amazon.co.jp/dp/B0C9P4RL9S');
+  for(const raw of ['javascript:alert(1)','https://amazon.co.jp.evil.com/dp/B0C9P4RL9S','https://evil@amazon.co.jp/dp/B0C9P4RL9S','https://amazon.com/dp/B0C9P4RL9S'])assert.equal(choiceEval('competitorProductUrl('+JSON.stringify(raw)+')'),null);
+});
+test('group link is clearly shared, and verified child reference takes precedence',()=>{
+  const j={checkpoint:{node_variation:{items:[]}}},src={fields:{'競合URL':'https://amazon.co.jp/dp/B0C9P4RL9S'}};
+  const evaluate=item=>JSON.parse(choiceEval('JSON.stringify(competitorLinkValue('+JSON.stringify(j)+','+JSON.stringify(item)+','+JSON.stringify(src)+'))'));
+  assert.deepEqual(evaluate(null),{url:'https://www.amazon.co.jp/dp/B0C9P4RL9S',shared:true});
+  assert.deepEqual(evaluate({pricing:{competitorAsin:'B0D1MVGQQL'}}),{url:'https://www.amazon.co.jp/dp/B0D1MVGQQL',shared:false});
+});
+test('text examples cover requested care, fabric and weight fields without overriding Amazon enum or numeric fields',()=>{
+  for(const key of ['care_instructions','fabric_type','weight_classification'])assert.ok(choiceEval('specInputExamples({type:"string",key:'+JSON.stringify(key)+'}).length')>0);
+  assert.equal(choiceEval('specInputExamples({type:"string",key:"fabric_type",enum:["A","B"]}).length'),0);
+  assert.equal(choiceEval('specInputExamples({type:"number",key:"weight_classification"}).length'),0);
+  assert.equal(choiceEval('specInputExamples({type:"string",key:"fabric_type",maxLength:1}).length'),0);
+});
