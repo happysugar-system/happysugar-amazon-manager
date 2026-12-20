@@ -1596,7 +1596,13 @@ function addCompetitorLink(parent,j,item,sourcePromise,showMissing=false) {
   void sourcePromise.then(source=>{if(wrap.isConnected)show(source);});
 }
 const fieldLabels={subject_keyword:'検索用キーワード（Amazon追加項目）',generic_keyword:'検索キーワード',target_audience_keyword:'対象のお客様（検索キーワードとは別）',material_composition:'素材構成・混紡率',safety_warning:'安全上の注意事項',recommended_browse_nodes:'Amazon商品カテゴリ',care_instructions:'お手入れ・取り扱い方法',fabric_type:'素材・繊維の種類',weight_classification:'重量分類（生地の厚さ・重さ）',specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
-function specFieldLabel(d){return fieldLabels[d.key]||d.label||d.key;}
+function specFieldLabel(d){
+  const label=fieldLabels[d.key]||d.label||d.key;
+  // Display the declared input unit, never infer it from the variation name.
+  const unit=d.inputUnit||d.displayUnit;
+  if(!['number','integer'].includes(d.type)||typeof unit!=='string'||!unit.trim()||label.includes(unit))return label;
+  return label+'（'+unit+'）';
+}
 function specInputExamples(d,title='',info={}) {
   if(d.type==='boolean'||d.enum?.length||['number','integer'].includes(d.type))return [];
   const common={
