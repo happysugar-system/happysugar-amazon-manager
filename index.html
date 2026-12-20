@@ -96,6 +96,13 @@ dialog textarea{display:block;width:100%;min-height:88px;margin:8px 0 12px;paddi
 .compact-reference select{margin-top:4px}
 .inline-reference-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;width:100%}
 .inline-reference-field input,.inline-reference-field select{width:100%;min-width:0;margin:0;box-sizing:border-box}
+.competitor-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 10px}
+.competitor-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:7px 12px;border:1px solid #176b52;border-radius:8px;background:#edf8f3;color:#176b52;font-weight:700;font-size:13px;text-decoration:none;white-space:normal}
+.competitor-link:hover{background:#d9f0e5}.competitor-link:focus-visible{outline:3px solid #116eac;outline-offset:2px}
+.variation-child-header .competitor-actions{margin:5px 0 0}
+.spec-choice{display:block;width:100%;margin:5px 0;min-height:44px;background:#fff}
+.spec-choice-note{display:block;font-size:12px;color:#657183;margin:3px 0}
+.spec-custom-input{margin-top:6px}
 </style></head><body><header><h1>HAPPYSUGAR WORK</h1><nav aria-label="管理メニュー"><a id="feesLink" hidden href="./fees.html">Amazon手数料設定</a> <a id="adsOAuthLink" href="./ads.html" hidden>Amazon広告の店舗連携</a> <button id="logout" hidden>ログアウト</button></nav></header><main><section id="login"><h2>スタッフログイン</h2><form id="loginForm"><label>メールアドレス<input id="email" type="email" required autocomplete="username"></label><label>パスワード<input id="password" type="password" required autocomplete="current-password"></label><button>ログイン</button></form><p><button type="button" id="forgotPassword">パスワードをお忘れの方</button></p></section><section id="passwordRecovery" hidden><h2>パスワード再設定</h2><form id="recoveryForm"><label>新しいパスワード（8文字以上）<input id="newPassword" type="password" minlength="8" required autocomplete="new-password"></label><label>新しいパスワード（確認）<input id="confirmPassword" type="password" minlength="8" required autocomplete="new-password"></label><button>パスワードを変更する</button></form><p><button type="button" id="cancelRecovery">ログイン画面に戻る</button></p></section><section id="app" hidden><details id="aiBudgetPanel" hidden style="margin:12px 0;padding:12px;border:1px solid #ddd;border-radius:8px"><summary>AI利用料金・月間予算（管理者）</summary><p id="aiBudgetSummary" role="status"></p><p id="aiBudgetWarning" role="status"></p><div id="aiBudgetStores"></div><form id="aiBudgetForm"><label>月間予算（USD）<input id="aiBudgetInput" type="number" min="0" max="1000000" step="0.01" required></label><button id="aiBudgetSave" disabled>予算を変更</button></form><button type="button" id="aiBudgetRefresh">最新の利用状況を取得</button><p id="aiBudgetNote"></p></details>
 <div class="dashboard"><h2>商品登録・A+コンテンツ</h2><p id="profile" class="muted"></p>
 <h3 id="storeHeading">店舗を選ぶ</h3><div id="storeCards" class="cards" role="group" aria-labelledby="storeHeading"></div>
@@ -669,6 +676,8 @@ function openDetail(j, target) {
   identity.append(node('h3',j.title || j.our_sku),node('p',j.our_sku+' ／ '+j.account_code));
   product.append(identity);
   f.replaceChildren(product,workflow);
+  const competitorSourcePromise=j._catalogOnly?Promise.resolve(null):competitorSource(j);
+  if(!j._catalogOnly)addCompetitorLink(identity,j,null,competitorSourcePromise,true);
   if (!j._catalogOnly) addMasterSync(f,j);
   updateWorkflow(j);
   for (const [id,label,value] of [
@@ -709,9 +718,9 @@ function openDetail(j, target) {
   } else if (editableReview && review?.kind==='product_type' && !j.checkpoint?.node_variation_review) {
     addProductTypeReview(f,j,review);
   } else if (editableReview) {
-    void addConfirmation(f,j,prep || {});
+    void addConfirmation(f,j,prep || {},false,competitorSourcePromise);
   } else if ((jobView(j).group==='draft' || j.checkpoint?.registration_proposal?.kind==='aplus_existing') && canConfirm(j)) {
-    void addConfirmation(f,j,prep || {});
+    void addConfirmation(f,j,prep || {},false,competitorSourcePromise);
   }
   if (!j._catalogOnly) renderDisposition(f,j);
   if (!$('detail').open) $('detail').showModal();
@@ -1498,6 +1507,96 @@ function addSafetyReview(parent,safety) {
   return {input};
 }
 
+function competitorProductUrl(raw) {
+  const value=String(raw??'').trim();
+  if(/^[a-z0-9]{10}$/i.test(value))return 'https://www.amazon.co.jp/dp/'+value.toUpperCase();
+  try{
+    const u=new URL(/^(?:www\.)?amazon\.co\.jp\//i.test(value)?'https://'+value:value);
+    if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.port||!['amazon.co.jp','www.amazon.co.jp'].includes(u.hostname.toLowerCase()))return null;
+    const asin=u.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/i)?.[1];
+    return asin?'https://www.amazon.co.jp/dp/'+asin.toUpperCase():null;
+  }catch{return null;}
+}
+function competitorLinkValue(j,item,source) {
+  const own=competitorProductUrl(item?.pricing?.competitorAsin||item?.competitorAsin||item?.competitorUrl);
+  if(own)return {url:own,shared:false};
+  const cp=j.checkpoint||{};
+  const shared=competitorProductUrl(source?.fields?.['競合URL']||source?.fields?.['競合URL（Amazon）'])||
+    competitorProductUrl(cp.node_review_detail?.competitorAsin)||competitorProductUrl(cp.node_product_type_resolution?.competitorAsin);
+  return shared?{url:shared,shared:!!cp.node_variation}:null;
+}
+function competitorSource(j) {
+  if(j.source_data)return Promise.resolve(j.source_data);
+  return db.from('listing_jobs').select('source_data').eq('id',j.id).maybeSingle()
+    .then(({data,error})=>error?null:data?.source_data??null).catch(()=>null);
+}
+function addCompetitorLink(parent,j,item,sourcePromise,showMissing=false) {
+  const wrap=node('div','','competitor-actions');
+  parent.append(wrap);
+  const show=source=>{
+    const ref=competitorLinkValue(j,item,source);
+    wrap.replaceChildren();
+    if(!ref){if(showMissing)wrap.append(node('span','競合ページ：リンク未取得','muted'));else wrap.hidden=true;return;}
+    wrap.hidden=false;
+    const link=node('a',ref.shared?'競合ページ（グループ参照） ↗':'Amazonで競合ページを開く ↗','competitor-link');
+    link.href=ref.url;link.target='_blank';link.rel='noopener noreferrer';
+    wrap.append(link);
+  };
+  show(j.source_data);
+  void sourcePromise.then(source=>{if(wrap.isConnected)show(source);});
+}
+const fieldLabels={care_instructions:'お手入れ・取り扱い方法',fabric_type:'素材・繊維の種類',weight_classification:'重量分類（生地の厚さ・重さ）',specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
+function specFieldLabel(d){return fieldLabels[d.key]||d.label||d.key;}
+function specInputExamples(d,title='',info={}) {
+  if(d.type==='boolean'||d.enum?.length||['number','integer'].includes(d.type))return [];
+  const common={
+    care_instructions:['手洗いのみ','洗濯機洗い可','洗濯不可','乾いた布で拭く','湿らせた布で拭く','ドライクリーニングのみ','漂白剤使用不可','自然乾燥'],
+    fabric_type:['ポリエステル','ナイロン','綿（コットン）','麻（リネン）','レーヨン','ポリウレタン','シルク','ウール','ポリエステル混紡','綿混紡'],
+    weight_classification:['軽量','中量','重量'],
+    material:['プラスチック','ABS樹脂','ポリプロピレン','シリコーン','ステンレス','鉄','アルミニウム','木材','綿','ポリエステル','ナイロン','ゴム'],
+    power_source_type:['電源不要','コンセント式','USB給電式','乾電池式','充電式','ソーラー式'],
+    power_source:['電源不要','コンセント式','USB給電式','乾電池式','充電式','ソーラー式'],
+    connector_type:['USB Type-C','USB Type-A','Micro USB','Lightning','3.5mm','その他'],
+    color:['ブラック','ホワイト','グレー','ベージュ','ブラウン','透明','ブルー','ピンク','グリーン','レッド'],
+    included_components:['本体のみ','本体・取扱説明書','本体・付属品'],
+    department:['ユニセックス','メンズ','レディース','キッズ'],
+    size:['S','M','L','XL','フリーサイズ'],
+    specific_uses_for_product:/収納|ケース|ボックス|ラック/.test(title)?['収納','整理整頓','小物保管']:/スタンド|ホルダー/.test(title)?['展示','収納','保持']:/掃除|ブラシ|クリーナー/.test(title)?['清掃','お手入れ']:[],
+    directions:/収納|ケース|ボックス/.test(title)?['収納する物を本体に入れて使用する']:/スタンド|ホルダー/.test(title)?['安定した場所に設置して使用する']:[]
+  };
+  const known={color:info['色'],size:info['サイズ'],material:info['素材'],fabric_type:info['素材']}[d.key];
+  const pet=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title)?({specific_uses_for_product:['噛む遊び','引っ張りっこ','持ってこい遊び','犬とのコミュニケーション'],directions:['飼い主の監督のもとで犬のおもちゃとして使用する','犬と引っ張りっこをして遊ぶ','投げて持ってこい遊びに使用する']}[d.key]||[]):[];
+  const values=[...new Set([...(d.competitorCandidates||[]),known,...pet,...(common[d.key]||[])].filter(v=>typeof v==='string'&&v.trim()))];
+  return values.filter(v=>v.length<=(d.maxLength??500)&&v.length>=(d.minLength??0)&&(!d.pattern||(()=>{try{return new RegExp('^(?:'+d.pattern+')$').test(v)}catch{return true}})()));
+}
+// Preserve the original text control as the saved value. The primary select is
+// an explicit user choice, with a free-entry fallback, not an Amazon enum.
+function addSpecExamplePicker(label,input,d,title,info) {
+  if(input.type!=='text')return false;
+  const examples=specInputExamples(d,title,info);
+  if(!examples.length)return false;
+  const saved=input.value;
+  const picker=node('select','','spec-choice');
+  picker.required=true;picker.setAttribute('aria-label',specFieldLabel(d)+'の入力候補');
+  // Internal option values are indices, so no legitimate specification can collide with the custom sentinel.
+  picker.append(new Option('選択してください',''),...examples.map((v,i)=>new Option(v,String(i))),new Option('その他（自由入力）','custom'));
+  label.insertBefore(picker,input);
+  input.classList.add('spec-custom-input');
+  input.placeholder='実際の商品仕様を入力してください';
+  input.setAttribute('aria-label',specFieldLabel(d)+'の自由入力');
+  const apply=(initial=false)=>{
+    const custom=picker.value==='custom';
+    input.hidden=!custom;input.required=custom;
+    if(!custom)input.value=picker.value===''?'':examples[Number(picker.value)]??'';
+    if(!initial){input.setCustomValidity('');input.dispatchEvent(new Event('input',{bubbles:true}));if(custom)input.focus();}
+  };
+  picker.value=saved?(examples.includes(saved)?String(examples.indexOf(saved)):'custom'):'';
+  apply(true);
+  picker.addEventListener('change',()=>apply());
+  label.append(node('span','入力例です。実際の仕様に合うものを選択してください。','spec-choice-note'));
+  return true;
+}
+
 function variationMembers(group) {
   const items=Array.isArray(group?.items)?group.items:[];
   const children=items.filter(item=>item?.ourSku);
@@ -1532,7 +1631,7 @@ function variationBatchPending(j) {
     !!(m?.saved_at && (!m.claimed_at || j.checkpoint.node_preflight_resume===true));
 }
 const variationBatchJobs=new Set();
-async function addVariationBatchConfirmation(parent,j) {
+async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSource(j)) {
   const cp=j.checkpoint, detail=cp.node_review_detail, group=cp.node_variation;
   const full=Array.isArray(detail.childReviews);
   const form=node('form','','confirmation compact-correction');
@@ -1558,6 +1657,7 @@ async function addVariationBatchConfirmation(parent,j) {
     if(photo){photo.alt=name+'の商品画像';header.append(photo);}
     const identity=node('div');
     identity.append(node('h3',(index+1)+' / '+members.length+'　'+name),node('p','子SKU：'+item.ourSku));
+    addCompetitorLink(identity,j,item,sourcePromise);
     header.append(identity);section.append(header);
     const r=full?detail.childReviews.find(r=>r.childSku===item.ourSku):null;
     const saved=savedFor(item);
@@ -1565,7 +1665,7 @@ async function addVariationBatchConfirmation(parent,j) {
     else if(!r) section.append(node('p','必須項目の追加修正なし','muted'));
     else {
       section.append(node('p',r.fields?.length?'入力が必要：'+r.fields.length+'項目':'入力では解決できない確認事項',r.fields?.length?'variation-child-count':'error'));
-      if(r.issues?.length){const issues=node('ul','','variation-child-issues');for(const issue of r.issues)issues.append(node('li',issue.field+'：'+issue.reason));section.append(issues);}
+      if(r.issues?.length){const issues=node('ul','','variation-child-issues');for(const issue of r.issues){const field=r.fields?.find(d=>d.key===issue.field);issues.append(node('li',(field?specFieldLabel(field):issue.field)+'：'+issue.reason));}section.append(issues);}
     }
     const savedLabels={length_cm:'長さ（cm）',width_cm:'幅（cm）',height_cm:'高さ（cm）',depth_cm:'奥行き（cm）',thickness_cm:'厚さ（cm）',size:'サイズ'};
     if(r?.safety){section.append(node('p','危険物規制は実物・素材・同梱品を確認して選択してください。','muted'));for(const evidence of r.safety.evidence||[])section.append(node('p',evidence.field+'：'+evidence.context));if(r.safety.documentsRequired)section.append(node('p','Amazon指定の安全書類の提出が必要です。','error'));}
@@ -1573,7 +1673,7 @@ async function addVariationBatchConfirmation(parent,j) {
     if(r?.fields?.length){
       const inputs=new Map();controls.set(item.ourSku,inputs);
       for(const d of r.fields){
-        const choices=d.type==='boolean'?[['true','はい'],['false','いいえ']]:d.enum?.map((v,i)=>[String(v),d.enumNames?.[i]||String(v)]);
+        const choices=d.type==='boolean'?[['true','はい'],['false','いいえ']]:d.enum?.length?d.enum.map((v,i)=>[String(v),d.enumNames?.[i]||String(v)]):null;
         const input=node(choices?'select':'input');input.required=true;
         if(choices)input.append(new Option('選択してください',''),...choices.map(([v,l])=>new Option(l,v)));
         else if(['integer','number'].includes(d.type)){
@@ -1587,9 +1687,10 @@ async function addVariationBatchConfirmation(parent,j) {
           if(d.pattern)try{new RegExp(d.pattern);input.pattern=d.pattern}catch{}
         }
         input.value=String(saved[d.key]??'');
-        const label=node('label',d.label||d.key);label.append(input);section.append(label);
+        const label=node('label',specFieldLabel(d));label.append(input);section.append(label);
+        const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',{});
         const refs=(d.competitorCandidates||[]).filter(v=>typeof v==='string'&&(!choices||choices.some(([value])=>value===v)));
-        if(refs.length){
+        if(refs.length&&!examplePicker){
           const picker=node('select');picker.setAttribute('aria-label',(d.label||d.key)+'の競合参考候補');
           picker.append(new Option('競合参考値',''),...refs.map(v=>new Option(v,v)));
           picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
@@ -1666,8 +1767,8 @@ async function addVariationBatchConfirmation(parent,j) {
   }
 }
 
-async function addConfirmation(parent,j,prep,inline = false) {
-  if(jobView(j).group==='attention' && variationSpecReview(j)) return addVariationBatchConfirmation(parent,j);
+async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
+  if(jobView(j).group==='attention' && variationSpecReview(j)) return addVariationBatchConfirmation(parent,j,sourcePromise);
   const form = node('form','','confirmation');
   if (inline) form.dataset.inlineJob = j.id;
   else form.id = 'registrationReview';
@@ -1739,7 +1840,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
     const reasons = prep['入力項目定義']?.errors || {};
     for (const d of fields) {
       const choices = d.type === 'boolean' ? [['true','はい'],['false','いいえ']] :
-        d.enum?.map((value,index)=>[String(value),d.enumNames?.[index] || String(value)]);
+        d.enum?.length?d.enum.map((value,index)=>[String(value),d.enumNames?.[index] || String(value)]):null;
       const input = node(choices ? 'select' : 'input');
       input.required = true;
       if (choices) {
@@ -1757,7 +1858,7 @@ async function addConfirmation(parent,j,prep,inline = false) {
       const knownDimension = /^(length|width|height|depth|thickness)_cm$/.exec(d.key)?.[1];
       input.value = String(saved[d.key] ?? (childReview ? '' : prep['入力項目定義']?.dimensions?.[knownDimension] ?? d.value ?? ''));
       const friendlyLabels={specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
-      const label = node('label',friendlyLabels[d.key] || d.label);
+      const label = node('label',specFieldLabel(d));
       label.append(input);
       specs.append(label);
       if (!childReview && knownDimension && !input.value && input.type==='number') {
@@ -1780,39 +1881,9 @@ async function addConfirmation(parent,j,prep,inline = false) {
           }
         }
       }
-      if (!childReview && !choices && input.type==='text') {
-        const title=String(j.title || '');
-        const petToy=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title);
-        const common={
-          power_source_type:['電源不要','コンセント式','USB給電式','乾電池式','充電式','ソーラー式'],
-          power_source:['電源不要','コンセント式','USB給電式','乾電池式','充電式','ソーラー式'],
-          connector_type:['USB Type-C','USB Type-A','Micro USB','Lightning','3.5mm','その他'],
-          color:['ブラック','ホワイト','グレー','ベージュ','ブラウン','透明','ブルー','ピンク','グリーン','レッド'],
-          material:['プラスチック','ABS樹脂','ポリプロピレン','シリコーン','ステンレス','鉄','アルミニウム','木材','綿','ポリエステル','ナイロン','ゴム'],
-          included_components:['本体のみ','本体・取扱説明書','本体・付属品'],
-          department:['ユニセックス','メンズ','レディース','キッズ'],
-          size:['S','M','L','XL','フリーサイズ'],
-          specific_uses_for_product:/収納|ケース|ボックス|ラック/.test(title)?['収納','整理整頓','小物保管']:/スタンド|ホルダー/.test(title)?['展示','収納','保持']: /掃除|ブラシ|クリーナー/.test(title)?['清掃','お手入れ']:[],
-          directions:/収納|ケース|ボックス/.test(title)?['収納する物を本体に入れて使用する']:/スタンド|ホルダー/.test(title)?['安定した場所に設置して使用する']:[]
-        };
-        const pet=petToy?({
-          specific_uses_for_product:['噛む遊び','引っ張りっこ','持ってこい遊び','犬とのコミュニケーション'],
-          directions:['飼い主の監督のもとで犬のおもちゃとして使用する','犬と引っ張りっこをして遊ぶ','投げて持ってこい遊びに使用する']
-        }[d.key] || []):[];
-        const info=prep['自社商品情報'] || {};
-        const known={color:info['色'],size:info['サイズ'],material:info['素材']}[d.key];
-        const suggestions=[...new Set([input.value,known,...pet,...(common[d.key] || (/^(power_source|power_supply)/.test(d.key) || /^(電源|電源方式)$/.test(d.label) ? common.power_source : []))].filter(v=>typeof v==='string' && v.trim()))];
-        if(suggestions.length){
-          const picker=node('select');
-          picker.setAttribute('aria-label',(friendlyLabels[d.key] || d.label)+'の入力候補');
-          picker.append(new Option('入力候補から選ぶ（任意）',''),...suggestions.map(v=>new Option(v,v)));
-          picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
-          label.insertBefore(picker,input);
-          specs.append(node('p','候補は入力例です。実際の商品に合う内容を選択・修正してください。','muted'));
-        }
-      }
+      const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',prep['自社商品情報']||{});
       const referenceCandidates=(d.competitorCandidates || []).filter(v=>typeof v==='string' && (!choices || choices.some(([value])=>value===v)));
-      if(referenceCandidates.length){
+      if(referenceCandidates.length&&!examplePicker){
         const picker=node('select');
         picker.setAttribute('aria-label',d.label+'の競合参考候補');
         picker.append(new Option('競合商品の参考値から選ぶ',''),...referenceCandidates.map(v=>new Option(v+(knownDimension?' cm':''),v)));
