@@ -1292,7 +1292,7 @@ function addManualCompetitorPrice(box,j,sku,item,sourcePromise,editable) {
       return true;
     };
     wrap.append(status);
-    if(editable&&j.status==='draft'){
+    if(j.status==='draft'){
       const label=node('label','競合価格（自社販売価格とは別）');label.append(input);
       wrap.append(label,save);save.disabled=true;
       const refresh=node('button','競合価格を再取得');refresh.type='button';wrap.append(refresh);
