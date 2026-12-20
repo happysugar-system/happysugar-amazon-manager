@@ -1717,7 +1717,7 @@ function variationSpecReview(j) {
     const matches=members.filter(m=>detail.childReviews.some(r=>r.childSku===m.item.ourSku));
     if(matches.length) return {detail,...matches[0]};
   }
-  if(!detail?.childSku || !detail.fields?.length) return null;
+  if(!detail?.childSku || (!detail.fields?.length && !detail.issues?.some(i=>['directions','specific_uses_for_product','item_length_width_height','item_depth_width_height','capacity'].includes(i.field)))) return null;
   const matches=members.filter(m=>m.item.ourSku===detail.childSku);
   return matches.length===1 ? {detail,...matches[0]} : null;
 }
@@ -1738,7 +1738,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
   const source=await sourcePromise;
   if(!parent.isConnected)return;
   const sharedInfo=sourceSpecInfo(j,source);
-  const full=Array.isArray(detail.childReviews);
+  const full=Array.isArray(detail.childReviews) && detail.childReviews.some(r=>r.fields?.length);
   const form=node('form','','confirmation compact-correction');
   form.id='registrationReview';
   const result=node('p','','error');result.setAttribute('role','status');
