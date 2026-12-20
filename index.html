@@ -1703,6 +1703,25 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
         inputs.set(d.key,input);
       }
     }
+    // Copy only explicitly confirmed common specifications into blank matching fields.
+    const commonSpecKey=k=>['care_instructions','fabric_type','weight_classification','material','material_type','directions','specific_uses_for_product'].includes(k)||/^safety_declaration_/.test(k);
+    if(full && r?.fields?.some(d=>commonSpecKey(d.key))){
+      const commonCopy=node('button','入力済みの共通仕様を他のバリエーションにコピー');commonCopy.type='button';
+      commonCopy.onclick=()=>{
+        if(!confirm('素材・お手入れ方法・危険物規制などが対象商品すべてで同じことを確認してください。空欄だけにコピーしますか？'))return;
+        const values=new Map();
+        for(const [k,input] of controls.get(item.ourSku)||[])if(commonSpecKey(k)&&input.value.trim()&&input.checkValidity())values.set(k,input.value);
+        let count=0;
+        for(const [sku,inputs] of controls)if(sku!==item.ourSku)for(const [k,input] of inputs){
+          if(!values.has(k)||input.value.trim())continue;
+          input.value=values.get(k);
+          if(input.value&&input.checkValidity()){count++;input.dispatchEvent(new Event('input',{bubbles:true}));}else input.value='';
+        }
+        result.textContent=count?count+'項目をコピーしました。各商品の仕様を確認してください。':'コピーできる共通仕様の空欄がありません。';
+        commonCopy.textContent=count?count+'項目コピー済み（再コピー可能）':'コピーできる空欄なし（再確認）';
+      };
+      section.append(commonCopy);
+    }
     // Copy explicitly confirmed common dimensions, never color or any other variation attribute.
     const copy=node('button','他の子SKUすべての本体寸法の空欄にコピー');copy.type='button';
     copy.onclick=()=>{
@@ -1721,7 +1740,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
     if(full && (r?.fields?.some(d=>sharedDimensionKey(d.key))||Object.keys(saved).some(sharedDimensionKey)))section.append(copy);
     form.append(section);
   }
-  form.append(node('p','競合参考値は実物と一致する場合のみ使用してください。寸法コピーは同じ実寸の場合のみ使い、サイズ名・色・危険物規制は子SKUごとに確認してください。','muted'));
+  form.append(node('p','競合参考値は実物と一致する場合のみ使用してください。寸法コピーは同じ実寸の場合のみ使い、サイズ名・色は子SKUごとに入力し、共通仕様のコピーは実物・同梱品が同じ場合のみ使用してください。','muted'));
   const button=node('button',full?'一括修正して再申請':'全子SKUの不足項目を確認');button.type='submit';
   form.append(button,result);parent.append(form);
   if(full&&!controls.size){button.disabled=true;result.textContent='入力可能な不足項目がありません。上の確認事項を確認してください。';return;}
