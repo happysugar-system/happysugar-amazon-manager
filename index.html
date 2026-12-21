@@ -1432,6 +1432,8 @@ function specDefinitions(prep) {
   }
   if (missing.has('item_weight'))
     definitions.set('item_weight_g',{key:'item_weight_g',label:'商品重量（g・実測）',type:'number',min:.01});
+  // The server's explicit field list is authoritative; only the legacy RPC-supported fields above may be added.
+  if (Array.isArray(prep['入力項目定義']?.fields)) return [...definitions.values()];
   const legacy = {size:'サイズ',color:'カラー',material:'素材',department:'部門',included_components:'付属品',
     directions:'使用方法',specific_uses_for_product:'用途',gem_type:'宝石の種類',
     jewelry_material_categorization:'ジュエリー素材区分',connector_type:'コネクターの種類'};
