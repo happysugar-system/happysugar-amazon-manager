@@ -1769,8 +1769,8 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
   const result=node('p','','error');result.setAttribute('role','status');
   const controls=new Map();
   const members=variationMembers(group);
-  const requiredCount=full?childReviews.reduce((n,r)=>n+(r.fields?.length||0),0):0;
-  const childCount=full?childReviews.filter(r=>r.fields?.length).length:0;
+  const requiredCount=full?(fbaMeasurementsMissing?members.length*fbaMeasurementFields.length:childReviews.reduce((n,r)=>n+(r.fields?.length||0),0)):0;
+  const childCount=full?(fbaMeasurementsMissing?members.length:childReviews.filter(r=>r.fields?.length).length):0;
   form.append(node('h3','バリエーション一括修正（'+members.length+'種類）'));
   if(full)form.append(node('p','入力が必要：'+childCount+'種類 ／ '+requiredCount+'項目','variation-child-count'));
   const prices=node('details','','review-price-details');
