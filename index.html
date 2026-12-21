@@ -1753,14 +1753,16 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
   const source=await sourcePromise;
   if(!parent.isConnected)return;
   const sharedInfo=sourceSpecInfo(j,source);
-  const full=Array.isArray(detail.childReviews) && detail.childReviews.some(r=>r.fields?.length);
+  const childReviews=Array.isArray(detail.childReviews) ? detail.childReviews :
+    (detail.childSku && detail.fields?.length ? [{childSku:detail.childSku,fields:detail.fields,issues:detail.issues||[]}] : []);
+  const full=childReviews.some(r=>r.fields?.length);
   const form=node('form','','confirmation compact-correction');
   form.id='registrationReview';
   const result=node('p','','error');result.setAttribute('role','status');
   const controls=new Map();
   const members=variationMembers(group);
-  const requiredCount=full?detail.childReviews.reduce((n,r)=>n+(r.fields?.length||0),0):0;
-  const childCount=full?detail.childReviews.filter(r=>r.fields?.length).length:0;
+  const requiredCount=full?childReviews.reduce((n,r)=>n+(r.fields?.length||0),0):0;
+  const childCount=full?childReviews.filter(r=>r.fields?.length).length:0;
   form.append(node('h3','バリエーション一括修正（'+members.length+'種類）'));
   if(full)form.append(node('p','入力が必要：'+childCount+'種類 ／ '+requiredCount+'項目','variation-child-count'));
   const prices=node('details','','review-price-details');
@@ -1779,7 +1781,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
     identity.append(node('h3',(index+1)+' / '+members.length+'　'+name),node('p','子SKU：'+item.ourSku));
     addCompetitorLink(identity,j,item,sourcePromise);
     header.append(identity);section.append(header);
-    const r=full?detail.childReviews.find(r=>r.childSku===item.ourSku):null;
+    const r=full?childReviews.find(r=>r.childSku===item.ourSku):null;
     const saved=savedFor(item);
     if(!full) section.append(node('p','不足項目を確認中','muted'));
     else if(!r) section.append(node('p','必須項目の追加修正なし','muted'));
