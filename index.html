@@ -1639,7 +1639,14 @@ function specInputExamples(d,title='',info={}) {
     target_audience_keyword:info['対象'],recommended_browse_nodes:info['カテゴリID'],ingredients:info['原材料・成分']
   }[d.key];
   const pet=/犬用.*おもちゃ|犬.*ロープ|ペット.*おもちゃ/.test(title)?({specific_uses_for_product:['噛む遊び','引っ張りっこ','持ってこい遊び','犬とのコミュニケーション'],directions:['飼い主の監督のもとで犬のおもちゃとして使用する','犬と引っ張りっこをして遊ぶ','投げて持ってこい遊びに使用する']}[d.key]||[]):[];
-  const values=[...new Set([known,d.value,...(d.competitorCandidates||[]),...pet,...(common[d.key]||[])].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()))];
+  const feeder=/フードボウル|ペット食器|餌皿|えさ皿|ご飯皿|給餌器|水飲み皿/.test(title);
+  const contextual=feeder?({
+    specific_uses_for_product:['ペットの食事用','ペットの水飲み用','食事・水飲み兼用'],
+    directions:['食器にフードを入れて使用する','食器に水を入れて使用する','安定した場所に置き、食器にフードや水を入れて使用する'],
+    included_components:['食器本体','食器・スタンド','食器2個・スタンド'],
+    size:[]
+  }[d.key]):undefined;
+  const values=[...new Set([known,d.value,...(d.competitorCandidates||[]),...(contextual??[...pet,...(common[d.key]||[])])].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()))];
   return values.filter(v=>v.length<=(d.maxLength??500)&&v.length>=(d.minLength??0)&&(!d.pattern||(()=>{try{return new RegExp(d.pattern).test(v)}catch{return false}})()));
 }
 // Preserve the original text control as the saved value. The primary select is
