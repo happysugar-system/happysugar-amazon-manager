@@ -1755,8 +1755,11 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
   const sharedInfo=sourceSpecInfo(j,source);
   const childReviews=Array.isArray(detail.childReviews) ? detail.childReviews :
     (detail.childSku && detail.fields?.length ? [{childSku:detail.childSku,fields:detail.fields,issues:detail.issues||[]}] : []);
-  const fbaMeasurementsMissing=!childReviews.some(r=>r.fields?.length) &&
+  const hasFbaMeasurementReview=childReviews.some(r=>
+    (r.fields||[]).some(d=>/^package_(length|width|height|weight)_/.test(d.key||'')) ||
+    (r.issues||[]).some(issue=>/FBA手数料/.test(issue.field||''))) ||
     /FBA手数料|正の円金額/.test(JSON.stringify({detail,lastError:j.last_error||''}));
+  const fbaMeasurementsMissing=hasFbaMeasurementReview;
   const fbaMeasurementFields=[
     {key:'package_length_cm',label:'梱包の長さ（cm）',type:'number',min:0.01,step:'any'},
     {key:'package_width_cm',label:'梱包の幅（cm）',type:'number',min:0.01,step:'any'},
@@ -1789,7 +1792,8 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
     identity.append(node('h3',(index+1)+' / '+members.length+'　'+name),node('p','子SKU：'+item.ourSku));
     addCompetitorLink(identity,j,item,sourcePromise);
     header.append(identity);section.append(header);
-    const r=full?(childReviews.find(r=>r.childSku===item.ourSku) || (fbaMeasurementsMissing?{childSku:item.ourSku,fields:fbaMeasurementFields,issues:[{field:'FBA手数料',reason:'公式料金表で再計算するため、実際の梱包サイズと重量を入力してください。'}]}:null)):null;
+    const existingReview=childReviews.find(r=>r.childSku===item.ourSku);
+    const r=full?(existingReview || (fbaMeasurementsMissing?{childSku:item.ourSku,fields:fbaMeasurementFields,issues:[{field:'FBA手数料',reason:'公式料金表で再計算するため、実際の梱包サイズと重量を入力してください。'}]}:null)):null;
     const saved=savedFor(item);
     if(!full) section.append(node('p','不足項目を確認中','muted'));
     else if(!r) section.append(node('p','必須項目の追加修正なし','muted'));
