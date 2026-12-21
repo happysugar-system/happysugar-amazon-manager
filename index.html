@@ -1900,10 +1900,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
       }
     }
   };
-  if(!full&&!variationScans.has(j.id)){
-    variationScans.add(j.id);
-    queueMicrotask(()=>{if(form.isConnected)form.requestSubmit();});
-  }
+  // Opening a review is read-only. Only an explicit submit may queue validation.
 }
 
 async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
