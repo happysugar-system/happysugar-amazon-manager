@@ -1988,7 +1988,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
         if (d.pattern) try { new RegExp(d.pattern); input.pattern=d.pattern; } catch {}
       }
       const knownDimension = /^(length|width|height|depth|thickness)_cm$/.exec(d.key)?.[1];
-      input.value = String(saved[d.key] ?? (childReview ? '' : prep['入力項目定義']?.dimensions?.[knownDimension] ?? d.value ?? ''));
+      input.value = String(saved[d.key] ?? (childReview ? (d.key.endsWith('__unit') ? d.value ?? '' : '') : prep['入力項目定義']?.dimensions?.[knownDimension] ?? d.value ?? ''));
       const friendlyLabels={specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
       const label = node('label',specFieldLabel(d));
       label.append(input);
