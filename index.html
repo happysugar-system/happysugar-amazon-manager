@@ -1005,11 +1005,59 @@ function renderCatalogDetail(parent,record) {
   for (const finding of record.findings)
     panel.append(node('p',(reviewGroups[finding.category] || 'その他')+' ／ '+finding.label));
   for (const finding of record.findings.filter(f=>f.code==='long_keywords')) {
-    if (typeof finding.keyword_text==='string') {
-      panel.append(node('p','現在の検索キーワード：'+finding.keyword_text));
-      panel.append(node('p','文字数 '+finding.keyword_length+'文字 ／ UTF-8 '+finding.keyword_bytes+'バイト','muted'));
+    if (typeof finding.keyword_text!=='string' || !isAdmin || !record.asin) {
+      if (typeof finding.keyword_text==='string') panel.append(node('p','現在の検索キーワード：'+finding.keyword_text));
+      panel.append(node('p','Seller Centralで現在の検索キーワードを確認・修正してください。','muted'));
+      continue;
     }
-    panel.append(node('p','Seller Centralで現在の検索キーワードを確認・修正してください。','muted'));
+    const form=node('form'), input=node('textarea'), label=node('label','検索キーワードを修正');
+    input.value=finding.keyword_text;input.required=true;input.rows=7;
+    label.append(input);
+    const count=node('p','','muted'), result=node('p','','muted');
+    result.setAttribute('role','status');
+    const button=node('button','修正してAmazonに更新');
+    let busy=false, done=false, timer;
+    const validate=()=>{
+      const value=input.value.trim(), length=[...value].length, bytes=new TextEncoder().encode(value).length;
+      count.textContent=length+' / 165文字 ／ UTF-8 '+bytes+' / 500バイト'+(length>165?'（あと'+(length-165)+'文字削減）':bytes>500?'（バイト数超過）':'');
+      button.disabled=busy || done || !length || length>165 || bytes>500 || value===finding.keyword_text;
+    };
+    input.addEventListener('input',validate);
+    const refresh=async(id)=>{
+      clearTimeout(timer);
+      if(!form.isConnected)return;
+      try {
+        let query=db.from('oem_amazon_keyword_updates').select('id,status,response,keywords').eq('account_code',record.account_code).eq('amazon_sku',record.amazon_sku).eq('asin',record.asin).eq('expected_keywords',finding.keyword_text);
+        if(id)query=query.eq('id',id);
+        else query=query.order('requested_at',{ascending:false}).limit(1);
+        const {data,error}=await query.maybeSingle();
+        if(error)throw error;
+        if(!form.isConnected)return;
+        if(data && ['queued','sending','submitted'].includes(data.status)){
+          busy=true;input.readOnly=true;input.value=data.keywords;
+          result.textContent=data.status==='submitted'?'Amazonが更新を受理しました。反映を自動確認中です。':'更新を受付済みです。Amazonへ自動送信します。';
+          timer=setTimeout(()=>refresh(data.id),15000);
+        }else if(data?.status==='verified'){
+          done=true;busy=false;input.readOnly=true;input.value=data.keywords;
+          result.textContent='Amazonで検索キーワードの更新を確認しました。';
+        }else if(data?.status==='failed'){
+          busy=false;input.readOnly=false;
+          result.textContent=data.response || '更新できませんでした。再確認してください。';
+        }
+      }catch{result.textContent='更新状況を取得できませんでした。再確認中です。';timer=setTimeout(()=>refresh(id),30000);}
+      validate();
+    };
+    form.onsubmit=async event=>{
+      event.preventDefault();validate();if(button.disabled)return;
+      busy=true;input.readOnly=true;validate();
+      try{
+        const {data,error}=await operationRpc('request_oem_amazon_long_keywords',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin,content:input.value.trim(),expected_original:finding.keyword_text});
+        if(error)throw error;
+        result.textContent='更新を受付済みです。Amazonへ自動送信します。';
+        await refresh(data);
+      }catch(error){busy=false;input.readOnly=false;result.textContent=error.message || '通信エラー。更新状況を確認してください。';validate();}
+    };
+    form.append(label,count,button,result);panel.append(form);validate();queueMicrotask(()=>refresh());
   }
   if (record.unavailable?.length) panel.append(node('p','取得不可・未確認 '+record.unavailable.join('、'),'muted'));
   const seller=node('a','Seller Centralで出品情報を確認');
