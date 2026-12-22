@@ -1034,6 +1034,30 @@ function shortenKeywords(value){
 }
 
 
+// Keep AI-selected terms first, then use only meaningful, unused terms from the
+// original listing. Pick complete terms that fill the remaining two limits.
+function completeOptimizedKeywords(suggestion,original){
+  const base=keywordTerms(suggestion).join(' ');
+  if(!fitsKeyword(base))return '';
+  const key=term=>term.normalize('NFKC').toLowerCase().replace(/指無し/g,'指なし');
+  const seen=new Set(keywordTerms(base).map(key));
+  const filler=new Set(['便利','おすすめ','人気','多用途','作業快適','使いやすい','高品質','最高','万能']);
+  const terms=keywordTerms(original).filter(term=>!seen.has(key(term))&&!filler.has(key(term)));
+  const encoder=new TextEncoder(),maxChars=165-[...base].length,maxBytes=500-encoder.encode(base).length;
+  // For a given character count, the smallest byte count dominates all larger ones.
+  const choices=Array(maxChars+1).fill(null);choices[0]={bytes:0,terms:[]};
+  for(const term of terms){
+    const chars=[...term].length+1,bytes=encoder.encode(term).length+1;
+    if(chars>maxChars||bytes>maxBytes)continue;
+    for(let n=maxChars;n>=chars;n--){
+      const prev=choices[n-chars];if(!prev||prev.bytes+bytes>maxBytes)continue;
+      if(!choices[n]||prev.bytes+bytes<choices[n].bytes)choices[n]={bytes:prev.bytes+bytes,terms:[...prev.terms,term]};
+    }
+  }
+  for(let n=maxChars;n>=0;n--)if(choices[n])return [base,...choices[n].terms].join(' ');
+  return base;
+}
+
 function catalogImageVariant(finding){
   return String(finding?.code)==='100238'?String(finding.label||'').match(/^画像(MAIN|PT(?:0[1-9]|[1-9][0-9]))はAmazon/)?.[1]||null:null;
 }
@@ -1139,7 +1163,8 @@ function renderCatalogDetail(parent,record) {
     result.setAttribute('role','status');
     const button=node('button','修正してAmazonに更新');
     const free=node('button','自動短縮（無料）'), ai=node('button','AIで最適化（少額有料）');
-    free.type=ai.type='button';
+    const restore=node('button','元の検索キーワードに戻す');
+    free.type=ai.type=restore.type='button';
     const suggestionStatus=node('p','','muted');suggestionStatus.setAttribute('role','status');
     let busy=false, done=false, optimizing=false, timer;
     const applySuggestion=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -1149,8 +1174,14 @@ function renderCatalogDetail(parent,record) {
       button.disabled=busy || done || optimizing || !length || length>165 || bytes>500 || value===finding.keyword_text;
       free.disabled=busy || done || optimizing || !length;
       ai.disabled=busy || done || optimizing;
+      restore.disabled=busy || done || optimizing || input.value===finding.keyword_text;
     };
     input.addEventListener('input',()=>{form.dataset.dirty='true';keywordDrafts.set(draftKey,input.value);validate();});
+    restore.onclick=()=>{
+      if(restore.disabled)return;
+      applySuggestion(finding.keyword_text);
+      suggestionStatus.textContent='Amazonに登録されている元の検索キーワードに戻しました。まだAmazonには送信していません。';
+    };
     free.onclick=()=>{
       const shortened=shortenKeywords(input.value);
       if(!shortened){suggestionStatus.textContent='単語の区切りを確認して手入力してください。';return;}
@@ -1170,14 +1201,16 @@ function renderCatalogDetail(parent,record) {
           throw Error(reason);
         }
         if(!fitsKeyword(data?.keywords))throw Error('AIの候補を検証できませんでした。');
+        const completed=completeOptimizedKeywords(data.keywords,finding.keyword_text);
+        if(!fitsKeyword(completed))throw Error('AIの候補を検証できませんでした。');
         if(activeUserId!==actor)return;
         if(form.isConnected && !busy && !done && input.value===before){
-          applySuggestion(data.keywords);
-          suggestionStatus.textContent=(data.cached?'保存済みのAI候補を取得しました（追加AI料金なし）。':'AIで最適化しました。')+' 内容を確認してAmazonに更新してください。';
+          applySuggestion(completed);
+          suggestionStatus.textContent=(data.cached?'保存済みのAI候補を取得しました（追加AI料金なし）。':'AIで最適化しました。')+(completed!==data.keywords?' 元の関連キーワードを無料で補いました。':'')+' '+[...completed].length+'文字です。内容を確認してAmazonに更新してください。';
         }else if(form.isConnected){
           suggestionStatus.textContent='入力内容が変更されたため上書きしませんでした。もう一度AI候補を取得できます。';
         }else if(!keywordDrafts.has(draftKey)||keywordDrafts.get(draftKey)===before){
-          keywordDrafts.set(draftKey,data.keywords);
+          keywordDrafts.set(draftKey,completed);
         }
       }catch(error){if(form.isConnected)suggestionStatus.textContent=error.message||'AI最適化に失敗しました。';}
       finally{optimizing=false;if(form.isConnected)validate();}
@@ -1226,7 +1259,7 @@ function renderCatalogDetail(parent,record) {
         await refresh(data);
       }catch(error){busy=false;input.readOnly=false;result.textContent=error.message || '通信エラー。更新状況を確認してください。';validate();}
     };
-    form.append(label,count,free,ai,suggestionStatus,button,result);panel.append(form);validate();queueMicrotask(()=>refresh());
+    form.append(label,count,free,ai,restore,suggestionStatus,button,result);panel.append(form);validate();queueMicrotask(()=>refresh());
   }
   if (record.unavailable?.length) panel.append(node('p','取得不可・未確認 '+record.unavailable.join('、'),'muted'));
   const seller=node('a','Seller Centralで出品情報を確認');

@@ -173,7 +173,8 @@ test('free keyword shortening keeps entire terms, removes duplicate variants, an
 test('AI and free shortening only edit the draft; Amazon update still requires form submit',()=>{
  const block=slice('free.onclick=()=>{','const refresh=async(id)=>{');
  assert.ok(block.includes("db.functions.invoke('oem-keyword-optimize'"));
- assert.ok(block.includes('applySuggestion(data.keywords)'));
+ assert.ok(block.includes('applySuggestion(completed)'));
+ assert.ok(block.includes('completeOptimizedKeywords(data.keywords,finding.keyword_text)'));
  assert.ok(!block.includes('request_oem_amazon_long_keywords'));
  assert.ok(text.includes("operationRpc('request_oem_amazon_long_keywords'"));
 });
@@ -191,4 +192,30 @@ test('catalog image repair labels the exact slot and removes only the verified i
  vm.runInContext("removeVerifiedImageFinding({account_code:'A',amazon_sku:'S',asin:'B'},'PT06')",ctx);
  assert.deepEqual(Array.from(ctx.catalogRows[0].findings,f=>f.code),['100238','long_keywords']);
  assert.equal(ctx.renders,1);
+});
+
+test('short cached AI candidate uses the remaining character budget without another AI request',()=>{
+ const ctx=vm.createContext({TextEncoder});
+ vm.runInContext(slice('function keywordTerms(', 'function renderCatalogDetail('),ctx);
+ const complete=(candidate,source)=>vm.runInContext('completeOptimizedKeywords('+JSON.stringify(candidate)+','+JSON.stringify(source)+')',ctx);
+ const candidate='リップスタンド コスメ収納ボックス 収納ケース 化粧品収納 仕切り収納 仕切り付き アクリル収納ケース 透明 ケース';
+ const source=candidate+' 口紅収納 メイク用品 化粧品整理 ディスプレイ 卓上収納 コスメケース リップ収納 口紅ケース メイクボックス リップホルダー 小物入れ 化粧台 整理整頓 透明収納 メイク収納 化粧品ケース 化粧小物 小物収納 便利 おすすめ';
+ const result=complete(candidate,source);
+ assert.ok(result.startsWith(candidate));
+ assert.ok([...result].length>=160&&[...result].length<=165);
+ assert.ok(Buffer.byteLength(result)<=500);
+ assert.equal(new Set(result.split(' ')).size,result.split(' ').length);
+ assert.ok(result.split(' ').every(term=>source.split(' ').includes(term)));
+ assert.ok(!result.includes('おすすめ'));
+ assert.equal(complete('手袋 指なし','手袋 指無し 指なし 便利'),'手袋 指なし');
+ assert.ok(Buffer.byteLength(complete('😀'.repeat(120),'😀'.repeat(6)+' ABC DEF GHI'))<=500);
+ assert.equal(complete('短い','短い 重複 重複'),'短い 重複');
+});
+test('restore button resets the original draft without Amazon submission and stops during active updates',()=>{
+ const block=slice('restore.onclick=()=>{','free.onclick=()=>{');
+ assert.ok(block.includes('applySuggestion(finding.keyword_text)'));
+ assert.ok(block.includes('if(restore.disabled)return'));
+ assert.ok(!block.includes('operationRpc'));
+ assert.ok(text.includes('restore.disabled=busy || done || optimizing || input.value===finding.keyword_text'));
+ assert.ok(text.includes('form.append(label,count,free,ai,restore,suggestionStatus,button,result)'));
 });
