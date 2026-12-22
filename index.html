@@ -1761,8 +1761,8 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
     /FBA手数料|正の円金額/.test(JSON.stringify({detail,lastError:j.last_error||''}));
   const fbaMeasurementsMissing=hasFbaMeasurementReview;
   // Research-sheet packageSize is a reference candidate only; never auto-fill or overwrite saved/measured child specs.
-  const packageText=String(members.map(({item})=>item.pricing?.packageSize).find(Boolean) || j.checkpoint?.pricing?.packageSize || '');
-  const packageMatch=packageText.normalize('NFKC').match(/(\\d+(?:\\.\\d+)?)\\s*[×xX*]\\s*(\\d+(?:\\.\\d+)?)\\s*[×xX*]\\s*(\\d+(?:\\.\\d+)?)\\s*cm(?:\\s*[/／]\\s*(\\d+(?:\\.\\d+)?)\\s*kg)?/i);
+  const packageText=String(source?.fields?.['パッケージサイズ'] || '');
+  const packageMatch=packageText.normalize('NFKC').match(/(\d+(?:\.\d+)?)\s*[×xX*]\s*(\d+(?:\.\d+)?)\s*[×xX*]\s*(\d+(?:\.\d+)?)\s*cm(?:\s*[/／]\s*(\d+(?:\.\d+)?)\s*kg)?/i);
   const packageCandidates=packageMatch?{package_length_cm:[Number(packageMatch[1])],package_width_cm:[Number(packageMatch[2])],package_height_cm:[Number(packageMatch[3])],package_weight_g:packageMatch[4]?[Number(packageMatch[4])*1000]:[]}:{};
   const fbaMeasurementFields=[
     {key:'package_length_cm',label:'梱包の長さ（cm）',type:'number',min:0.01,step:'any',competitorCandidates:packageCandidates.package_length_cm||[]},
