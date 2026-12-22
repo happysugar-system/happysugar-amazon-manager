@@ -18,7 +18,7 @@ jobs:
           import json
           s=Path("index.html").read_text()
           css=s.split('<style>')[1].split('</style>')[0]
-          js=s[s.index('function node('):s.index('function storeBadge')]+s[s.index('function addPrices('):s.index('  return [...definitions.values()];')]+ '  return [...definitions.values()];}'
+          js=s[s.index('function node('):s.index('function addProductTypeReview(')]
           html="""<meta charset=utf-8><main></main><script>
           const applicationPrices=new Map();
           """+js+"""
