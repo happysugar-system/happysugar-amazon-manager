@@ -177,3 +177,9 @@ test('AI and free shortening only edit the draft; Amazon update still requires f
  assert.ok(!block.includes('request_oem_amazon_long_keywords'));
  assert.ok(text.includes("operationRpc('request_oem_amazon_long_keywords'"));
 });
+
+test('verified long keyword correction removes only the matching finding without closing the detail',()=>{
+ const ctx=vm.createContext({catalogRows:[{account_code:'A',amazon_sku:'SKU',asin:'B',findings:[{code:'long_keywords',keyword_text:'old'},{code:'100238'}]},{account_code:'A',amazon_sku:'OTHER',asin:'C',findings:[{code:'long_keywords',keyword_text:'old'}]}],record:{account_code:'A',amazon_sku:'SKU',asin:'B'},finding:{keyword_text:'old'},renders:0});
+ vm.runInContext("function renderPreservingScroll(){renders++}"+slice('const removeVerifiedFinding=()=>{','const refresh=async(id)=>{')+'removeVerifiedFinding();',ctx);
+ assert.equal(ctx.catalogRows.length,2);assert.equal(ctx.catalogRows[0].findings.length,1);assert.equal(ctx.catalogRows[0].findings[0].code,'100238');assert.equal(ctx.catalogRows[1].findings[0].code,'long_keywords');assert.equal(ctx.renders,1);
+});

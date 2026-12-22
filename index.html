@@ -1095,6 +1095,15 @@ function renderCatalogDetail(parent,record) {
       }catch(error){if(form.isConnected)suggestionStatus.textContent=error.message||'AI最適化に失敗しました。';}
       finally{optimizing=false;if(form.isConnected)validate();}
     };
+    const removeVerifiedFinding=()=>{
+      // Server verification is authoritative; update the list without closing or rebuilding this detail.
+      const item=catalogRows.find(r=>r.account_code===record.account_code&&r.amazon_sku===record.amazon_sku&&r.asin===record.asin);
+      if(!item)return;
+      const remaining=item.findings.filter(f=>!(f.code==='long_keywords'&&f.keyword_text===finding.keyword_text));
+      if(remaining.length===item.findings.length)return;
+      catalogRows=catalogRows.map(r=>r===item?{...r,findings:remaining}:r).filter(r=>r.findings.length);
+      renderPreservingScroll();
+    };
     const refresh=async(id)=>{
       clearTimeout(timer);
       if(!form.isConnected)return;
@@ -1111,7 +1120,7 @@ function renderCatalogDetail(parent,record) {
           timer=setTimeout(()=>refresh(data.id),15000);
         }else if(data?.status==='verified'){
           done=true;busy=false;input.readOnly=true;input.value=data.keywords;keywordDrafts.delete(draftKey);
-          result.textContent='Amazonで検索キーワードの更新を確認しました。';
+          result.textContent='Amazonで検索キーワードの更新を確認しました。';removeVerifiedFinding();
         }else if(data?.status==='failed'){
           busy=false;input.readOnly=false;
           result.textContent=data.response || '更新できませんでした。再確認してください。';
