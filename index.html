@@ -1827,7 +1827,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
         input.value=String(saved[d.key]??(d.key.endsWith('__unit')?d.value??'':''));
         const label=node('label',specFieldLabel(d));label.append(input);section.append(label);
         const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',item.ourSku===j.our_sku?sharedInfo:{'検索キーワード':sharedInfo['検索キーワード']});
-        const refs=input.type==='number'?numericSpecCandidates(d,j.title||''): (d.competitorCandidates||[]).filter(v=>typeof v==='string'&&(!choices||choices.some(([value])=>value===v)));
+        const refs=input.type==='number'?[...new Set([...(numericSpecCandidates(d,j.title||'')||[]),...(d.competitorCandidates||[]).filter(v=>Number.isFinite(Number(v))&&Number(v)>0).map(Number)])]: (d.competitorCandidates||[]).filter(v=>typeof v==='string'&&(!choices||choices.some(([value])=>value===v)));
         if(refs.length&&!examplePicker){
           const picker=node('select');picker.setAttribute('aria-label',(d.label||d.key)+'の参考候補');
           picker.append(new Option('参考値から選ぶ',''),...refs.map(v=>new Option(v,v)));
