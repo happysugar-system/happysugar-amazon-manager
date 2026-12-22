@@ -19,8 +19,7 @@ jobs:
           s=Path("index.html").read_text()
           css=s.split('<style>')[1].split('</style>')[0]
           js=s[s.index('function node('):s.index('function addProductTypeReview(')]
-          html="""<meta charset=utf-8><main></main><script>
-          const applicationPrices=new Map();
+          script="""const applicationPrices=new Map();
           """+js+"""
           const check=(ok,label)=>{if(!ok){document.title='FAIL '+label;throw Error(label)}};
           const fields=specDefinitions({'基本必須属性不足':['item_package_dimensions'],'梱包重量不足':true});
@@ -45,9 +44,10 @@ jobs:
             }
           }
           document.title='PRICING_OK';
-          </script>"""
-          Path('/tmp/pricing.html').write_text(html.replace('CSS_TEXT',json.dumps(css)))
-          Path('/tmp/pricing-inline.js').write_text(html.split('<script>',1)[1].split('</script>',1)[0])
+          """;
+          Path('/tmp/pricing-inline.js').write_text(script.replace('CSS_TEXT',json.dumps(css)))
+          html='<meta charset=utf-8><main></main><script src="file:///tmp/pricing-inline.js"></script>'
+          Path('/tmp/pricing.html').write_text(html)
           PY
           node --check /tmp/pricing-inline.js
           google-chrome --headless --no-sandbox --disable-gpu --dump-dom file:///tmp/pricing.html > /tmp/results
