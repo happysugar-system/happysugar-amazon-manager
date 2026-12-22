@@ -452,7 +452,7 @@ function filterCard(label, total, filter, value, className = '') {
 }
 
 const reviewGroups = {
-  all:'すべて',registration_work:'新規登録作業',master_identity:'商品マスター照合',page_improvement:'既存商品ページ改善',keywords:'検索キーワード不足',aplus:'A+未登録・不備',images:'画像不足',
+  all:'すべて',registration_work:'新規登録作業',master_identity:'商品マスター照合',page_improvement:'既存商品ページ改善',keywords:'検索キーワード（未入力・166文字以上）',aplus:'A+未登録・不備',images:'画像不足',
   text:'タイトル・文章不足',specs:'商品仕様・数量',variation:'バリエーション',
   cost:'原価・FBA料金',identity:'既存商品照合',amazon:'Amazonエラー',other:'その他'
 };
@@ -1004,6 +1004,13 @@ function renderCatalogDetail(parent,record) {
   panel.append(node('h3','Amazon登録情報'),node('p','Amazon SKU '+record.amazon_sku+' ／ ASIN '+(record.asin || '取得不可')));
   for (const finding of record.findings)
     panel.append(node('p',(reviewGroups[finding.category] || 'その他')+' ／ '+finding.label));
+  for (const finding of record.findings.filter(f=>f.code==='long_keywords')) {
+    if (typeof finding.keyword_text==='string') {
+      panel.append(node('p','現在の検索キーワード：'+finding.keyword_text));
+      panel.append(node('p','文字数 '+finding.keyword_length+'文字 ／ UTF-8 '+finding.keyword_bytes+'バイト','muted'));
+    }
+    panel.append(node('p','Seller Centralで現在の検索キーワードを確認・修正してください。','muted'));
+  }
   if (record.unavailable?.length) panel.append(node('p','取得不可・未確認 '+record.unavailable.join('、'),'muted'));
   const seller=node('a','Seller Centralで出品情報を確認');
   seller.href='https://sellercentral.amazon.co.jp/myinventory/inventory?searchTerm='+encodeURIComponent(record.amazon_sku);
