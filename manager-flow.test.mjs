@@ -100,3 +100,16 @@ test('text examples cover requested care, fabric and weight fields without overr
   assert.equal(choiceEval('specInputExamples({type:"number",key:"weight_classification"}).length'),0);
   assert.equal(choiceEval('specInputExamples({type:"string",key:"fabric_type",maxLength:1}).length'),0);
 });
+
+
+test('A+ image failure retries only a registered and fully reconciled listing',()=>{
+ const context2=vm.createContext({});
+ vm.runInContext(slice('function canRetryAplusImages(', 'function addAplusImageRetry('),context2);
+ const j={status:'needs_review',stage:'aplus',asin:'ASIN',fnsku:'FNSKU',checkpoint:{node_registration:true,listing_registered:true,master_synced:true,fba_confirmed:true,node_aplus:{phase:'images',error:{message:'HTTP 400'}}}};
+ const can=x=>vm.runInContext('canRetryAplusImages('+JSON.stringify(x)+')',context2);
+ assert.equal(can(j),true);
+ assert.equal(can({...j,status:'processing'}),false);
+ assert.equal(can({...j,asin:null}),false);
+ assert.equal(can({...j,aplus_key:'existing'}),false);
+ assert.equal(can({...j,checkpoint:{...j.checkpoint,node_aplus_create_attempted:true}}),false);
+});

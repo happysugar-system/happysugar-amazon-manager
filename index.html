@@ -153,6 +153,27 @@ function renderAplusSteps(panel,j) {
   panel.append(list);
   if (flow.error?.retryable && flow.next_at) panel.append(node('p','再試行予定 '+new Date(flow.next_at).toLocaleString('ja-JP'),'muted'));
 }
+function canRetryAplusImages(j) {
+  const cp=j.checkpoint||{}, flow=cp.node_aplus;
+  return j.status==='needs_review' && j.stage==='aplus' && !!j.asin && !!j.fnsku &&
+    cp.node_registration===true && cp.listing_registered===true && cp.master_synced===true &&
+    cp.fba_confirmed===true && ['images','image_fetch'].includes(flow?.phase) && !!flow.error?.message &&
+    !j.aplus_key && !j.aplus_status && !cp.node_aplus_key && !cp.node_aplus_create_attempted;
+}
+function addAplusImageRetry(parent,j) {
+  const button=node('button','A+画像のアップロードを再試行');button.type='button';
+  const status=node('p','アップロード済みの画像は再利用し、失敗した工程から再開します。商品・価格・ASINは変更しません。','muted');
+  button.onclick=async()=>{
+    button.disabled=true;
+    try {
+      const {error}=await operationRpc('retry_oem_aplus_images',{target_job:j.id,expected_updated_at:j.updated_at});
+      if(error){status.textContent=error.message;button.disabled=false;return;}
+      status.textContent='再試行を受け付けました。';
+      activeTab='waiting';if($('detail').open)$('detail').close();await load();saveView();
+    } catch {status.textContent='通信結果を確認できません。画面更新後に状態をご確認ください。';button.disabled=false;}
+  };
+  parent.append(status,button);
+}
 function errorLabel(j){
   const issues = activeMainImageIssues(j).map(issue =>
     [issue.amazon_sku, issue.message, (issue.codes || []).join(', ')].filter(Boolean).join(' / '));
@@ -313,7 +334,7 @@ function registrationView(j) {
   if (j.status === 'needs_review' && cp.node_review_detail?.kind==='identity')
     return view('attention',1,outcomes[progress?.outcome] || '既存商品を照合できません',actionGuidance(j));
   if (j.status === 'completed' || j.status === 'needs_review')
-    return view('attention',3,aplusLabel(j) || '登録状況を要確認', actionGuidance(j));
+    return view('attention',j.stage==='aplus'||j.stage==='aplus_review'?4:3,aplusLabel(j) || '登録状況を要確認', actionGuidance(j));
   if (savedCorrectionPending(j)) return view('waiting',1,'修正を受け付けました','自動で再検証します。操作は不要です。');
   if (variationBatchPending(j)) return view('waiting',1,'子SKUの修正内容を再検証中','グループ全体を確認しています。');
   // A completed validation requiring human input takes precedence over stale queue indicators.
@@ -364,7 +385,7 @@ function actionGuidance(j) {
     return 'セラーセントラルと商品マスターでSKU・JAN・ASINの対応を確認してください。';
   if (outcome === 'set_changed') return '商品マスターの構成SKUと構成数量を見直してください。';
   if (j.status === 'completed') return 'ASIN・FNSKU・商品マスター反映・A+審査結果を確認してください。';
-  if (cp.node_review_detail?.kind==='research') return 'リサーチシートの該当行で不足項目を修正してから再申請してください。';
+  if (cp.node_review_detail?.kind==='research') return cp.preparation_result?.['入力項目定義']?.fields?.length?'下の不足項目を入力して再申請してください。':'リサーチシートの該当行で不足項目を修正してから再申請してください。';
   if (cp.node_review_detail?.kind==='quantity') return '実物と商品マスターを確認し、タイトルの数量をそろえて再申請してください。';
   return j.last_error || '完成画像フォルダと商品マスターを確認し、解消しない場合はSKUを管理者に共有してください。';
 }
@@ -701,7 +722,10 @@ function openDetail(j, target) {
   const review = j.checkpoint?.node_review_detail;
   const attention = jobView(j).group === 'attention';
   if (j._catalog) renderCatalogDetail(f,j._catalog);
-  if (attention && !j._catalogOnly && !(variationSpecReview(j) && j.status==='draft' && (isAdmin || j.assigned_to===activeUserId))) {
+  const editableReview=attention && j.stage==='validation' && !j.asin &&
+    ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
+    (!isCheckQueued(j) || (j.checkpoint?.node_manual_review===true && j.checkpoint?.node_progress?.phase==='finished')) && (isAdmin || j.assigned_to===activeUserId);
+  if (attention && !j._catalogOnly && !(editableReview && variationSpecReview(j))) {
     if (review?.kind==='safety' && j.stage==='validation' && !j.asin && !j.checkpoint?.listing_attempted && (isAdmin || j.assigned_to===activeUserId)) {
       const details=node('details','','review-price-details');
       details.append(node('summary','Amazonの確認事項・エラー詳細'));
@@ -709,9 +733,6 @@ function openDetail(j, target) {
       f.append(details);
     } else renderReview(f,j,review);
   }
-  const editableReview=attention && j.stage==='validation' && !j.asin &&
-    ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
-    !isCheckQueued(j) && (isAdmin || j.assigned_to===activeUserId);
   if (editableReview && ['identity','master'].includes(review?.kind)) {
     f.append(node('p','商品マスターまたはAmazonの誤りを修正してください。自動で再照合します。'));
     if(j.checkpoint.node_recovery?.result==='identity_mismatch' && review.comparison?.some(x=>!x.match && ['商品名','入力した商品名'].includes(x.field))) addIdentityCorrection(f,j);
@@ -722,6 +743,9 @@ function openDetail(j, target) {
   } else if ((jobView(j).group==='draft' || j.checkpoint?.registration_proposal?.kind==='aplus_existing') && canConfirm(j)) {
     void addConfirmation(f,j,prep || {},false,competitorSourcePromise);
   }
+  if (attention && !j._catalogOnly && j.stage==='validation' && !j.asin && !editableReview)
+    f.append(node('p',isAdmin || j.assigned_to===activeUserId?'再検証中または状態更新待ちです。最新状態を読み込んでください。':'担当者または管理者のみ修正できます。','muted'));
+  if (canRetryAplusImages(j) && (isAdmin || j.assigned_to===activeUserId)) addAplusImageRetry(f,j);
   if (!j._catalogOnly) renderDisposition(f,j);
   if (!$('detail').open) $('detail').showModal();
   if (target) $(target)?.scrollIntoView({block:'nearest'});
@@ -2094,7 +2118,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
         const refs=Object.entries(source?.approval_sources || {});
         if (!refs.length && source?.approval_book_id) refs.push(['image',{book_id:source.approval_book_id,row:source.approval_row}]);
         for(const [kind,ref] of refs){
-          if(!/^[\\w-]+$/.test(ref?.book_id || '')) continue;
+          if(!/^[\w-]+$/.test(ref?.book_id || '')) continue;
           const link=node('a',kind==='editing'?'編集外注スプシを開く':'画像外注スプシを開く');
           link.href='https://docs.google.com/spreadsheets/d/'+ref.book_id+'/edit?gid=0';
           link.target='_blank';link.rel='noopener noreferrer';
