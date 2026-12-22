@@ -219,3 +219,16 @@ test('restore button resets the original draft without Amazon submission and sto
  assert.ok(text.includes('restore.disabled=busy || done || optimizing || input.value===finding.keyword_text'));
  assert.ok(text.includes('form.append(label,count,free,ai,restore,suggestionStatus,button,result)'));
 });
+
+test('catalog text and supported specs render scoped editors without updating during AI suggestions',()=>{
+ const ctx=vm.createContext({});
+ vm.runInContext(slice('const catalogTextFields=','function addCatalogAttributeRepair('),ctx);
+ assert.equal(vm.runInContext("catalogRepairField({category:'text',code:'short_bullets'})",ctx),'bullet_point');
+ assert.equal(vm.runInContext("catalogRepairField({category:'specs',code:'missing_distribution_designation'})",ctx),'distribution_designation');
+ assert.equal(vm.runInContext("catalogRepairField({category:'identity',code:'asin_mismatch'})",ctx),null);
+ assert.equal(vm.runInContext("catalogRepairField({category:'specs',code:'missing_brand'})",ctx),null);
+ const block=slice('function addCatalogAttributeRepair(', 'function renderCatalogDetail(');
+ assert.ok(block.includes("action:'suggest'"));
+ assert.ok(block.includes("action:'submit',original,values"));
+ assert.ok(block.includes("data?.status==='verified'&&id"));
+});
