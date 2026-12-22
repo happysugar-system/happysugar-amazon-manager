@@ -122,3 +122,38 @@ test('budget waits and final budget failures explain why instead of silently pre
   assert.equal(evalIn('jobView('+asJob(halted)+').group'),'attention');
   assert.equal(evalIn('jobView('+asJob(halted)+').label'),'AI処理を要確認');
 });
+
+test('same staff authentication notifications do not reinitialize the workspace',async()=>{
+ const ctx=vm.createContext({calls:[]});
+ vm.runInContext("let activeUserId='staff-a',initializingUserId=null,recovering=false; async function session(s){calls.push(s?.user?.id??null)};"+slice('function isRepeatedSession(', "$('forgotPassword').onclick"),ctx);
+ for(const event of ['SIGNED_IN','INITIAL_SESSION'])await vm.runInContext("handleSessionEvent("+JSON.stringify(event)+",{user:{id:'staff-a'}})",ctx);
+ assert.equal(ctx.calls.length,0);
+ await vm.runInContext("initializingUserId='staff-b'; handleSessionEvent('SIGNED_IN',{user:{id:'staff-b'}})",ctx);
+ assert.equal(ctx.calls.length,0);
+ await vm.runInContext("initializingUserId=null; handleSessionEvent('SIGNED_IN',{user:{id:'staff-b'}})",ctx);
+ await vm.runInContext("handleSessionEvent('SIGNED_OUT',null)",ctx);
+ assert.deepEqual([...ctx.calls],['staff-b',null]);
+});
+test('automatic refresh never replaces an open detail or unsent inline edits',()=>{
+ const state={hidden:false,appHidden:false,dialog:false,dirty:false,focused:false};
+ const doc={get hidden(){return state.hidden},querySelector(s){return s==='dialog[open]'?state.dialog:state.dirty},activeElement:{closest(){return state.focused}}};
+ const ctx=vm.createContext({document:doc,$:()=>({hidden:state.appHidden})});
+ vm.runInContext(slice('function canAutoRefresh(', 'function renderPreservingScroll('),ctx);
+ assert.equal(vm.runInContext('canAutoRefresh()',ctx),true);
+ for(const key of Object.keys(state)){state[key]=true;assert.equal(vm.runInContext('canAutoRefresh()',ctx),false,key);state[key]=false;}
+ assert.ok(text.includes("if(background&&!canAutoRefresh())return;"));
+ assert.ok(text.includes("if(document.hidden)saveView()"));
+});
+test('keyword drafts are isolated by store SKU ASIN and original text and cleared on successful update',()=>{
+ const ctx=vm.createContext({});
+ vm.runInContext(slice('const keywordDraftKey=', 'const viewKey'),ctx);
+ const make=(account_code,amazon_sku,asin,original)=>vm.runInContext('keywordDraftKey('+JSON.stringify({account_code,amazon_sku,asin})+','+JSON.stringify(original)+')',ctx);
+ const key=make('A','S','B','long');
+ assert.notEqual(key,make('B','S','B','long'));
+ assert.notEqual(key,make('A','T','B','long'));
+ assert.notEqual(key,make('A','S','C','long'));
+ assert.notEqual(key,make('A','S','B','new'));
+ assert.ok(text.includes('keywordDrafts.get(draftKey)??finding.keyword_text'));
+ assert.ok(text.includes('keywordDrafts.delete(draftKey)'));
+ assert.ok(text.includes('keywordDrafts.clear()'));
+});
