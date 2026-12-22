@@ -241,3 +241,12 @@ test('catalog missing images and A+ send only after user actions; variation corr
  assert.ok(text.includes("'100899':'color'"));
  assert.ok(text.includes("親と他の子SKUが既に同じ有効なテーマの場合のみ修正できます。"));
 });
+
+test('group repair requires all-member preflight and explicitly confirmed title changes',()=>{
+ const block=slice('function addCatalogVariationGroupRepair(', 'const catalogTextFields=');
+ assert.ok(block.includes("action:'preflight',plan,theme:select.value,titles"));
+ assert.ok(block.includes("send.disabled=busy||!select.value||!passed"));
+ assert.ok(block.includes("action:'submit',plan,theme:select.value,titles"));
+ assert.ok(block.includes('removeCatalogExactFindings'));
+ assert.ok(text.includes("if(attribute==='variation_theme')addCatalogVariationGroupRepair(panel,record)"));
+});

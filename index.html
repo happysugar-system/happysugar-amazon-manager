@@ -468,7 +468,8 @@ function amazonKey(value) {
 }
 function reviewCategories(job) {
   const keys = new Set((job._catalog?.findings ?? []).map(item=>item.category));
-  if((job._catalog?.findings??[]).some(catalogImageVariant))keys.add('images');
+  if((job._catalog?.findings??[]).some(f=>catalogImageVariant(f)||extendedImageCodes.has(String(f.code))))keys.add('images');
+  if((job._catalog?.findings??[]).some(f=>f.code==='100899'))keys.add('variation');
   if (!job._catalogOnly) {
     const cp=job.checkpoint || {}, detail=cp.node_review_detail;
     const message=[job.last_error,cp.node_progress?.outcome].join(' ');
@@ -1112,7 +1113,7 @@ function addCatalogImageRepair(parent,record,variant,kind='error',afterVerified=
       const {data,error}=await q.maybeSingle();if(error)throw error;if(!form.isConnected)return;
       if(data&&['queued','sending','submitted'].includes(data.status)){
         busy=true;requestId=data.id;status.textContent=data.response||'受付済みです。Amazonへ自動送信します。';timer=setTimeout(check,15000);
-      }else if(data?.status==='verified'&&requestId){busy=false;done=true;status.textContent='Amazonで画像の更新とエラー解消を確認しました。';if(data.target_findings?.length){removeCatalogExactFindings(record,data.resolved_findings??[]);}else removeVerifiedImageFinding(record,variant);afterVerified?.();}
+      }else if(data?.status==='verified'&&requestId){busy=false;done=true;status.textContent=data.target_findings?.length&&!data.resolved_findings?.length?'Amazonで画像更新を確認しました。未解消の不備は要確認に残ります。':'Amazonで画像の更新と該当不備の解消を確認しました。';if(data.target_findings?.length){removeCatalogExactFindings(record,data.resolved_findings??[]);}else removeVerifiedImageFinding(record,variant);afterVerified?.();}
       else if(data?.status==='failed'){busy=false;requestId=null;status.textContent=data.response||'更新できませんでした。';retry.hidden=false;}
       else {busy=false;if(!ready)void inspect();}
     }catch{status.textContent='更新状況を取得できませんでした。再確認します。';timer=setTimeout(check,30000);}
@@ -1185,10 +1186,53 @@ function addCatalogAplusRepair(parent,record){
  form.append(inputs,submit);box.append(open,form,status);parent.append(box);queueMicrotask(check);
 }
 
+
+function addCatalogVariationGroupRepair(parent,record){
+ const box=node('div'),open=node('button','親子グループのテーマを修正'),status=node('p','','muted'),form=node('form'),summary=node('div'),label=node('label','Amazonで使用できるテーマ'),select=node('select'),preflight=node('button','全SKUの更新前チェック'),fixes=node('div'),send=node('button','親子全体のテーマを一括更新');
+ preflight.type='button';
+ open.type='button';send.type='submit';label.append(select);form.hidden=true;status.setAttribute('role','status');let plan=null,candidates=[],id=null,busy=false,timer=null,passed=false,titles={};
+ const identity={store:record.account_code,sku:record.amazon_sku,asin:record.asin};
+ const call=async body=>{const {data,error}=await db.functions.invoke('oem-catalog-variation-repair',{body:{...identity,...body}});if(error){let msg='バリエーショングループの取得・更新に失敗しました。';try{msg=(await error.context?.json())?.error||msg;}catch{}throw Error(msg);}return data;};
+ const sync=()=>{select.disabled=busy;preflight.disabled=busy||!select.value;send.disabled=busy||!select.value||!passed;for(const input of fixes.querySelectorAll('textarea'))input.disabled=busy;};
+ const render=()=>{summary.replaceChildren();summary.append(node('p','親SKU：'+plan.parentSku),node('p','変更対象：親1件、子'+(plan.members.length-1)+'件（ASIN・親子関係・色・形状は変更しません）','muted'));
+ const chosen=candidates.find(v=>v.theme===select.value);
+ for(const m of plan.members){const value=chosen?.values.find(v=>v.sku===m.sku)?.value;summary.append(node('p',(m.level==='PARENT'?'親：':'子：')+m.sku+' ／ '+m.asin+' ／ '+(m.original.map(v=>v.name).join('、')||'未入力')+(value?' ／ '+value:''),'muted'));}sync();};
+ const check=async()=>{clearTimeout(timer);if(!box.isConnected||!plan)return;try{
+ let q=db.from('oem_catalog_variation_repairs').select('id,status,response,plan').eq('account_code',record.account_code).eq('parent_sku',plan.parentSku);if(id)q=q.eq('id',id);else q=q.order('requested_at',{ascending:false}).limit(1);const {data,error}=await q.maybeSingle();if(error)throw error;
+ if(data&&['queued','sending','submitted','verifying'].includes(data.status)){id=data.id;busy=true;status.textContent=data.response||'Amazonへの一括更新を処理しています。';timer=setTimeout(check,30000);sync();return;}
+ if(data?.status==='verified'&&id){busy=true;status.textContent=data.response;for(const m of data.plan.members??[])removeCatalogExactFindings({account_code:record.account_code,amazon_sku:m.sku,asin:m.asin},m.findings??[]);sync();return;}
+ if(data?.status==='failed'&&id){status.textContent=data.response||'一括更新できませんでした。';id=null;form.hidden=true;open.hidden=false;open.disabled=false;busy=false;sync();return;}
+ busy=false;sync();
+ }catch{status.textContent='一括更新状況を再確認しています。';timer=setTimeout(check,30000);}};
+ open.onclick=async()=>{open.disabled=true;status.textContent='親SKU・全子SKU・有効なテーマをAmazonから取得しています。';try{const data=await call({action:'inspect'});plan=data.plan;candidates=data.candidates;select.replaceChildren(new Option('テーマを選択',''));for(const c of candidates)select.append(new Option(c.theme,c.theme));if(candidates.length===1)select.value=candidates[0].theme;form.hidden=false;open.hidden=true;render();status.textContent=candidates.length?'現在の子商品の違いを維持できるテーマだけを表示しています。全SKUのAmazon更新前チェック後に送信します。':'現在の子商品の仕様を維持したまま変更できるテーマがありません。先に各商品の実際の属性を修正してください。';await check();}catch(e){status.textContent=e.message;open.disabled=false;}};
+ select.onchange=()=>{passed=false;titles={};fixes.replaceChildren();render();};
+ preflight.onclick=async()=>{
+  if(preflight.disabled)return;busy=true;passed=false;sync();status.textContent='全親子SKUをAmazonで更新前チェックしています。';
+  try{
+   const data=await call({action:'preflight',plan,theme:select.value,titles});fixes.replaceChildren();
+   for(const result of data.results??[]){
+    if(result.valid)continue;
+    const m=plan.members.find(x=>x.sku===result.sku);
+    fixes.append(node('p',result.sku+'：'+(result.issues??[]).map(x=>x.message).join(' ／ '),'muted'));
+    if(m?.level==='CHILD'&&m.titleOriginal?.length===1&&(result.issues??[]).some(x=>x.attributes?.includes('item_name'))){
+     const label=node('label','この子SKUのタイトルを修正'),input=node('textarea');input.rows=3;input.maxLength=m.titleMax||200;
+     let suggested=titles[m.sku]??m.titleOriginal[0].value;
+     for(const issue of result.issues??[])if(issue.attributes?.includes('item_name'))for(const match of String(issue.message??'').matchAll(/禁止フレーズ\[([^\]]+)\]/g))suggested=suggested.replaceAll(match[1],'').replace(/\s+/g,' ').trim();
+     input.value=suggested;titles[m.sku]=suggested;input.oninput=()=>{titles[m.sku]=input.value;passed=false;sync();};label.append(input);fixes.append(label);
+    }
+   }
+   passed=!!data.valid;if(passed){titles=data.titles??titles;for(const [sku,title] of Object.entries(titles)){const m=plan.members.find(x=>x.sku===sku);fixes.append(node('p',sku+' タイトル変更前：'+(m?.titleOriginal?.[0]?.value??''),'muted'),node('p','変更後：'+title));}}status.textContent=passed?'全SKUが更新前チェックに合格しました。送信するとテーマと確認済みのタイトルだけを一括更新します。':'未合格のSKUがあります。表示されたタイトルなどを修正し、もう一度更新前チェックを押してください。';
+  }catch(e){status.textContent=e.message;}finally{busy=false;sync();}
+ };
+ form.onsubmit=async event=>{event.preventDefault();if(send.disabled||!plan)return;busy=true;sync();try{const data=await call({action:'submit',plan,theme:select.value,titles});id=data.id;status.textContent='一括テーマ更新を受付しました。';await check();}catch(e){busy=false;status.textContent=e.message;sync();}};
+ form.append(summary,label,preflight,fixes,send);box.append(open,form,status);parent.append(box);
+}
+
 const catalogTextFields=new Set(['item_name','bullet_point','product_description']);
 const catalogSpecFields=new Set('distribution_designation model_name model_number part_number included_components unit_count country_of_origin size number_of_items item_length_width_height item_depth_width_height item_length_width_thickness item_length_width item_width_height item_dimensions color material department style fabric_type target_gender age_range_description care_instructions is_assembly_required is_electric automotive_fit_type ink target_audience_keyword capacity manufacturer_minimum_age strap_type specific_uses_for_product size_info directions closure sport_type occasion_type number_of_compartments number_of_pockets lifestyle item_diameter wattage measurement_accuracy item_weight hair_type item_form weight_capacity recommended_browse_nodes power_source_type storage_volume language mounting_type water_resistance_level fit_type lining_description variation_theme'.split(' '));
 function catalogRepairField(f){
  if(f.category==='text')return ({short_bullets:'bullet_point',missing_description:'product_description',invalid_title:'item_name'})[f.code]??null;
+ if(f.category==='amazon'&&String(f.code)==='100473'&&/商品名|商品タイトル|item_name/.test(f.label??''))return 'item_name';
  if(f.category==='amazon')return ({'100470':'item_name','100473':'bullet_point','100339':'product_description','100899':'color'})[f.code]??null;
  if(f.category==='variation'&&String(f.code)==='90244'&&/バリエーション.?テーマ|variation.theme/i.test(f.label??''))return 'variation_theme';
  if(f.category==='specs'&&String(f.code).startsWith('missing_')) {const field=f.code.slice(8);return catalogTextFields.has(field)||catalogSpecFields.has(field)?field:null;}
@@ -1276,7 +1320,7 @@ function renderCatalogDetail(parent,record) {
   if(isAdmin && record.asin) for(const variant of new Set(record.findings.map(catalogImageVariant).filter(Boolean)))addCatalogImageRepair(panel,record,variant);
   if(isAdmin&&record.asin&&record.findings.some(f=>extendedImageCodes.has(String(f.code))))addCatalogMissingImages(panel,record);
   if(isAdmin&&record.asin&&record.findings.some(f=>f.category==='aplus'))addCatalogAplusRepair(panel,record);
-  if(isAdmin&&record.asin)for(const attribute of new Set(record.findings.map(catalogRepairField).filter(Boolean)))addCatalogAttributeRepair(panel,record,attribute,record.findings.filter(f=>catalogRepairField(f)===attribute));
+  if(isAdmin&&record.asin)for(const attribute of new Set(record.findings.map(catalogRepairField).filter(Boolean))){if(attribute==='variation_theme')addCatalogVariationGroupRepair(panel,record);else addCatalogAttributeRepair(panel,record,attribute,record.findings.filter(f=>catalogRepairField(f)===attribute));}
   if(record.findings.some(f=>!catalogRepairField(f)&&!catalogImageVariant(f)&&!extendedImageCodes.has(String(f.code))&&f.category!=='aplus'&&!['long_keywords','missing_keywords'].includes(f.code)))panel.append(node('p','この画面で修正できない不備（権利・書類・商品照合・その他）は下のSeller Centralリンクで確認してください。','muted'));
   for (const finding of record.findings.filter(f=>f.code==='long_keywords')) {
     if (typeof finding.keyword_text!=='string' || !isAdmin || !record.asin) {
