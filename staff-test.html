@@ -1,0 +1,24 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>HAPPYSUGAR WORK スタッフテスト</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#eef6f3;color:#183e34}main{background:white;border:1px solid #cfddd7;border-radius:14px;padding:32px;max-width:460px;margin:20px}h1{font-size:20px}p{line-height:1.6}a{color:#17654f}</style></head><body><main><h1>HAPPYSUGAR WORK</h1><p id="message" role="status">テスト画面を開いています…</p><a href="./" id="normal" hidden>通常のログイン画面へ</a></main><script type="module">
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+const url='https://osldblrpjmcpmxmucqwo.supabase.co';
+const db=createClient(url,'sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
+const token=location.hash.slice(1);
+const message=document.getElementById('message');
+try{
+  if(!/^[a-f0-9]{64}$/.test(token))throw new Error('スタッフ用の専用URLを使用してください。');
+  const {data:{session}}=await db.auth.getSession();
+  if(!session){
+    let verified=false;
+    for(let attempt=0;attempt<2&&!verified;attempt++){
+      const response=await fetch(url+'/functions/v1/oem-staff-test-entry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',referrerPolicy:'no-referrer'});
+      const result=await response.json();
+      if(!response.ok||!result.token_hash)throw new Error(result.error||'認証できませんでした。');
+      const {data,error}=await db.auth.verifyOtp({token_hash:result.token_hash,type:'email'});
+      verified=!error&&!!data.session;
+    }
+    if(!verified)throw new Error('認証できませんでした。専用URLをもう一度開いてください。');
+  }
+  history.replaceState(null,'',location.pathname);
+  location.replace('./');
+}catch(error){message.textContent=error.message||'接続できません。専用URLを開き直してください。';document.getElementById('normal').hidden=false;}
+</script></body></html>
