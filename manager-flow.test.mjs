@@ -250,3 +250,19 @@ test('group repair requires all-member preflight and explicitly confirmed title 
  assert.ok(block.includes('removeCatalogExactFindings'));
  assert.ok(text.includes("if(attribute==='variation_theme')addCatalogVariationGroupRepair(panel,record)"));
 });
+
+test('existing product thumbnails use cached Amazon images, with safe fallback; registration retains Drive path',()=>{
+ const mk=(tag,content,classes)=>({tag,content,classes,addEventListener(type,fn){this.fail=fn},replaceWith(el){this.replaced=el}});
+ const ctx=vm.createContext({node:mk,URL});
+ vm.runInContext(slice('function coverId(', 'function filterCard('),ctx);
+ const record={asin:'B0HCHZW4YW',title:'Example',main_image_url:'https://m.media-amazon.com/images/I/example.jpg'};
+ ctx.record=record;
+ const img=vm.runInContext('thumbnail({_catalogOnly:true,_catalog:record},true)',ctx);
+ assert.equal(img.src,record.main_image_url);assert.equal(img.loading,'eager');assert.match(img.classes,/detail-image/);
+ img.fail();assert.equal(img.replaced.href,'https://www.amazon.co.jp/dp/'+record.asin);
+ assert.equal(vm.runInContext('thumbnail({_catalogOnly:true,_catalog:{...record,main_image_url:null}})',ctx).tag,'a');
+ assert.equal(vm.runInContext('thumbnail({_catalogOnly:true,_catalog:{...record,main_image_url:"https://untrusted.example/a"}})',ctx).tag,'a');
+ assert.match(vm.runInContext('thumbnail({checkpoint:{node_review_detail:{cover:"abcdefghij"}}})',ctx).src,/drive.google.com/);
+ assert.equal(vm.runInContext('thumbnail({checkpoint:{}})',ctx),null);
+ assert.match(slice('async function loadCatalog(', 'function renderAmazonTotals('),/retirement_status,main_image_url/);
+});

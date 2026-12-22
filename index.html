@@ -38,6 +38,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .completed{background:#dff4e6;color:#20563e}.draft{background:#eff2f4;color:#374c59}
 .sugar{background:#fce5ec;color:#792749}.aka{background:#fce8db;color:#7b3919}.sunny{background:#e5efe0;color:#345535}
 .thumbnail{width:64px;height:64px;object-fit:contain;border-radius:8px}
+.catalog-thumbnail{width:84px;height:84px;flex:0 0 84px;object-fit:contain;border:1px solid #d5e3dd;background:#fff;border-radius:8px}
+.catalog-thumbnail.detail-image{width:112px;height:112px;flex-basis:112px}
+.catalog-thumbnail-placeholder{display:grid;place-items:center;text-align:center;padding:6px;background:#edf3f1;color:#657183;font-size:12px}
+@media(max-width:580px){.item.catalog-item{grid-template-columns:72px minmax(0,1fr);align-items:start;gap:12px}.catalog-item .catalog-thumbnail{width:72px;height:72px;flex-basis:72px}.catalog-item .item-action{grid-column:1/-1}}
+
 dialog{width:min(720px,95vw);color:#17322c}
 dialog::backdrop{background:#0d2c2466}
 #workflow,.receipt{background:#edf6f2;border-radius:10px;padding:14px;margin:0 0 16px}
@@ -423,7 +428,28 @@ function coverId(j) {
   return cp.node_variation?.items?.find(item=>item.ourSku === j.our_sku)?.coverId ||
     cp.preparation_result?.['画像確認']?.['表紙Drive画像ID'] || cp.node_review_detail?.cover;
 }
+function catalogThumbnail(record, detail = false) {
+  const classes='catalog-thumbnail'+(detail?' detail-image':'');
+  const placeholder=()=>{
+    const asin=String(record.asin||'');
+    const valid=/^[A-Z0-9]{10}$/.test(asin);
+    const el=node(valid?'a':'span','画像未取得',classes+' catalog-thumbnail-placeholder');
+    if(valid){el.href='https://www.amazon.co.jp/dp/'+asin;el.target='_blank';el.rel='noopener noreferrer';el.title='Amazonの商品ページで確認';}
+    return el;
+  };
+  let url;
+  try { url=new URL(record.main_image_url||''); } catch {return placeholder();}
+  if(url.protocol!=='https:' || url.username || url.password || !/(^|\.)media-amazon\.com$/i.test(url.hostname))return placeholder();
+  const image=node('img','',classes);
+  image.alt=record.title||'Amazon商品画像';
+  image.loading=detail?'eager':'lazy';
+  image.referrerPolicy='no-referrer';
+  image.addEventListener('error',()=>image.replaceWith(placeholder()),{once:true});
+  image.src=url.href;
+  return image;
+}
 function thumbnail(j, detail = false, fallback) {
+  if(j._catalogOnly)return catalogThumbnail(j._catalog||j,detail);
   const id = coverId(j);
   if (!/^[\w-]{10,}$/.test(id ?? '')) return null;
   const image = node('img','',detail ? 'detail-image' : 'thumbnail');
@@ -503,7 +529,7 @@ async function loadCatalog(background=false) {
     const next=[];
     for (let start=0;;start+=300) {
       const page=await db.from('oem_amazon_listings')
-        .select('account_code,amazon_sku,our_sku,asin,title,parentage,findings,unavailable,aplus_status,retirement_status')
+        .select('account_code,amazon_sku,our_sku,asin,title,parentage,findings,unavailable,aplus_status,retirement_status,main_image_url')
         .eq('active',true).eq('retirement_status','normal').eq('master_retirement_hold',false).neq('findings','[]').order('account_code').order('amazon_sku').range(start,start+299);
       if (page.error || actor!==activeUserId) return;
       next.push(...page.data);
@@ -630,7 +656,7 @@ function render() {
   items.replaceChildren();
   if (!visible.length) items.append(node('p','条件に一致する商品がありません。','muted'));
   for (const {job:j,view:v} of page) {
-    const row = node('article','','item');
+    const row = node('article','',j._catalogOnly?'item catalog-item':'item');
     const left = node('div','','item-copy'), actions = node('div','','item-action');
     const meta = node('div','','badges');
     meta.append(storeBadge(j.account_code), node('span', groups[v.group] || dispositionLabels[v.group] || '準備中', 'state-badge ' + v.group));
