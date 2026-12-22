@@ -232,3 +232,12 @@ test('catalog text and supported specs render scoped editors without updating du
  assert.ok(block.includes("action:'submit',original,values"));
  assert.ok(block.includes("data?.status==='verified'&&id"));
 });
+
+test('catalog missing images and A+ send only after user actions; variation corrections retain parent identity',()=>{
+ assert.ok(text.includes("action:'inspect-list'"));
+ assert.ok(text.includes("action:'asset'"));
+ assert.ok(text.includes("action:'submit',id"));
+ assert.ok(text.includes("removeCatalogExactFindings(record,data.resolved_findings??[])"));
+ assert.ok(text.includes("'100899':'color'"));
+ assert.ok(text.includes("親と他の子SKUが既に同じ有効なテーマの場合のみ修正できます。"));
+});
