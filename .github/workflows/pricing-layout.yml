@@ -49,5 +49,23 @@ jobs:
           Path('/tmp/pricing.html').write_text(html.replace('CSS_TEXT',json.dumps(css)))
           PY
           google-chrome --headless --no-sandbox --disable-gpu --dump-dom file:///tmp/pricing.html > /tmp/results
-          grep -o '<title>[^<]*' /tmp/results
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class Result(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.in_title=False; self.title=''; self.body=[]; self.in_body=False
+              def handle_starttag(self, tag, attrs):
+                  if tag=='title': self.in_title=True
+                  if tag=='body': self.in_body=True
+              def handle_endtag(self, tag):
+                  if tag=='title': self.in_title=False
+                  if tag=='body': self.in_body=False
+              def handle_data(self, data):
+                  if self.in_title: self.title+=data
+                  if self.in_body and data.strip(): self.body.append(data.strip())
+          result=Result(); result.feed(Path('/tmp/results').read_text(errors='replace'))
+          print('PRICE_LAYOUT_RESULT_TITLE='+result.title)
+          print('PRICE_LAYOUT_RESULT_BODY='+' | '.join(result.body)[:1200])
+          PY
           grep -q '<title>PRICING_OK</title>' /tmp/results
