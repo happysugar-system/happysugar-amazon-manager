@@ -59,9 +59,26 @@ test('full group with missing representative child still displays batch form',()
  const j={checkpoint:{node_variation_review:true,node_review_detail:{kind:'variation',childReviews:[{childSku:'b',fields:[{key:'size'}]}]},node_variation:{items:[{ourSku:'a'},{ourSku:'b'}],labels:['S','L']}}};
  assert.equal(evalIn('variationSpecReview('+JSON.stringify(j)+').item.ourSku'),'b');
 });
-test('copy permits measured dimensions only, never size names, colors, or safety',()=>{
- for(const key of ['length_cm','width_cm','height_cm','depth_cm','thickness_cm'])assert.equal(evalIn('sharedDimensionKey('+JSON.stringify(key)+')'),true);
- for(const key of ['size','color','safety_declaration_abc','package_weight_g','material'])assert.equal(evalIn('sharedDimensionKey('+JSON.stringify(key)+')'),false);
+test('copy all matching blank child fields, without overwriting or copying invalid enum/number values',()=>{
+ const make=(value='',allowed=null,max=Infinity)=>({
+   value,disabled:false,readOnly:false,events:0,syncs:0,
+   checkValidity(){return (!allowed||allowed.includes(this.value))&&(!Number.isFinite(max)||Number(this.value)<=max);},
+   _syncSpecPicker(){this.syncs++;},dispatchEvent(){this.events++;}
+ });
+ context.Event=class {constructor(type,options){this.type=type;this.bubbles=options.bubbles;}};
+ const source=new Map([['size',make('40 x 60 cm (長方形)')],['length_cm',make('60')],['material',make('綿')],['color',make('グレー')],['package_weight_g',make('200')],['care_instructions',make('手洗い')],['blank',make('')]]);
+ const a=new Map([['size',make('', ['40 x 60 cm (長方形)'])],['length_cm',make('70')],['material',make('')],['color',make('', ['ブルー'])],['package_weight_g',make('',null,100)],['care_instructions',make('')],['blank',make('')],['other',make('')]]);
+ const b=new Map([['size',make('')],['length_cm',make('')],['color',make('', ['グレー'])],['package_weight_g',make('')],['other',make('')],['blocked',{...make(''),disabled:true}]]);
+ context.controls=new Map([['source',source],['a',a],['b',b]]);
+ assert.equal(evalIn("copyChildSpecValues(controls,'source',{blank:'old',other:'保存済み',blocked:'x'})"),9);
+ assert.equal(a.get('size').value,'40 x 60 cm (長方形)');
+ assert.equal(a.get('size').events,1);assert.equal(a.get('size').syncs,1);
+ assert.equal(a.get('length_cm').value,'70');
+ assert.equal(a.get('color').value,'');assert.equal(a.get('package_weight_g').value,'');
+ assert.equal(a.get('material').value,'綿');assert.equal(a.get('blank').value,'');
+ assert.equal(b.get('color').value,'グレー');assert.equal(b.get('blocked').value,'');
+ assert.equal(b.get('other').value,'保存済み');assert.equal(source.get('length_cm').value,'60');
+ assert.equal(evalIn("copyChildSpecValues(controls,'source',{blank:'old',other:'保存済み',blocked:'x'})"),0);
 });
 
 const choiceContext=vm.createContext({URL});

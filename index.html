@@ -1736,9 +1736,32 @@ function variationSpecReview(j) {
   const matches=members.filter(m=>m.item.ourSku===detail.childSku);
   return matches.length===1 ? {detail,...matches[0]} : null;
 }
-function sharedDimensionKey(key) {
-  // Size names and variation attributes can differ even when actual dimensions match.
-  return /^(length|width|height|depth|thickness)_cm$/.test(key);
+// Copy only existing specification fields to blank, compatible controls in the same group.
+function copyChildSpecValues(controls,sourceSku,saved={}) {
+  const values=new Map(Object.entries(saved).filter(([,v])=>typeof v==='string' && v.trim()));
+  for(const [key,input] of controls.get(sourceSku)||[]){
+    values.delete(key);
+    if(input.value.trim() && input.checkValidity())values.set(key,input.value);
+  }
+  let count=0;
+  for(const [sku,inputs] of controls){
+    if(sku===sourceSku)continue;
+    for(const [key,input] of inputs){
+      if(input.disabled || input.readOnly || input.value.trim() || !values.has(key))continue;
+      const before=input.value;
+      input.value=values.get(key);
+      // Selects reject an unknown enum value; numeric/text controls validate their own requirements.
+      if(input.value.trim() && input.checkValidity()){
+        input._syncSpecPicker?.();
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        count++;
+      }else{
+        input.value=before;
+        input._syncSpecPicker?.();
+      }
+    }
+  }
+  return count;
 }
 
 const variationScans = new Set();
@@ -1832,50 +1855,27 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
           const picker=node('select');picker.setAttribute('aria-label',(d.label||d.key)+'の参考候補');
           picker.append(new Option('参考値から選ぶ',''),...refs.map(v=>new Option(v,v)));
           picker.onchange=()=>{if(picker.value){input.value=picker.value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
+          const previousSync=input._syncSpecPicker;
+          input._syncSpecPicker=()=>{previousSync?.();picker.value=[...picker.options].some(o=>o.value===input.value)?input.value:'';};
           const row=node('span','','inline-reference-field');label.insertBefore(row,input);row.append(input,picker);
         }
         if(r.errors?.[d.key])section.append(node('p',r.errors[d.key],'error'));
         inputs.set(d.key,input);
       }
     }
-    // Copy only explicitly confirmed common specifications into blank matching fields.
-    const commonSpecKey=k=>['care_instructions','fabric_type','weight_classification','material','material_type','material_composition','target_audience_keyword','department','subject_keyword','generic_keyword','directions','specific_uses_for_product','safety_warning'].includes(k)||/^safety_declaration_/.test(k);
-    if(full && r?.fields?.some(d=>commonSpecKey(d.key))){
-      const commonCopy=node('button','入力済みの共通仕様を他のバリエーションにコピー');commonCopy.type='button';
-      commonCopy.onclick=()=>{
-        if(!confirm('素材・お手入れ方法・危険物規制などが対象商品すべてで同じことを確認してください。空欄だけにコピーしますか？'))return;
-        const values=new Map();
-        for(const [k,input] of controls.get(item.ourSku)||[])if(commonSpecKey(k)&&input.value.trim()&&input.checkValidity())values.set(k,input.value);
-        let count=0;
-        for(const [sku,inputs] of controls)if(sku!==item.ourSku)for(const [k,input] of inputs){
-          if(!values.has(k)||input.value.trim())continue;
-          input.value=values.get(k);
-          if(input.value&&input.checkValidity()){input._syncSpecPicker?.();count++;input.dispatchEvent(new Event('input',{bubbles:true}));}else {input.value='';input._syncSpecPicker?.();}
-        }
-        result.textContent=count?count+'項目をコピーしました。各商品の仕様を確認してください。':'コピーできる共通仕様の空欄がありません。';
-        commonCopy.textContent=count?count+'項目コピー済み（再コピー可能）':'コピーできる空欄なし（再確認）';
+    // All reviewed fields can be copied, but never overwrite a child's own input.
+    if(full && (r?.fields?.length || Object.keys(saved).length)){
+      const copy=node('button','入力済みの全項目を他の子SKUの空欄にコピー');copy.type='button';
+      copy.onclick=()=>{
+        if(!confirm('サイズ・色・素材・梱包寸法・危険物規制など、コピーする仕様が他の子SKUでも同じことを確認してください。対応する空欄だけにコピーしますか？'))return;
+        const count=copyChildSpecValues(controls,item.ourSku,saved);
+        result.textContent=count?count+'項目をコピーしました。各商品の仕様をご確認ください。':'コピーできる空欄がありません。';
       };
-      section.append(commonCopy);
+      section.append(copy);
     }
-    // Copy explicitly confirmed common dimensions, never color or any other variation attribute.
-    const copy=node('button','他の子SKUすべての本体寸法の空欄にコピー');copy.type='button';
-    copy.onclick=()=>{
-      if(!confirm('すべての対象子SKUの本体寸法が同じ場合のみコピーしてください。コピーしますか？'))return;
-      const values=new Map(Object.entries(saved));
-      for(const [k,input] of controls.get(item.ourSku)||[])if(input.value.trim()&&input.checkValidity())values.set(k,input.value);
-      let count=0;
-      for(const [sku,inputs] of controls)if(sku!==item.ourSku)for(const [k,input] of inputs){
-        if(!sharedDimensionKey(k)||!values.has(k))continue;
-        if(input.value.trim())continue;
-        const old=input.value;input.value=String(values.get(k));
-        if(input.value&&input.checkValidity()){count++;input.dispatchEvent(new Event('input',{bubbles:true}));}else input.value=old;
-      }
-      result.textContent=count?count+'項目を入力しました。実物に合うか確認してください。':'コピーできる空欄の共通寸法がありません。';
-    };
-    if(full && (r?.fields?.some(d=>sharedDimensionKey(d.key))||Object.keys(saved).some(sharedDimensionKey)))section.append(copy);
     form.append(section);
   }
-  form.append(node('p','競合参考値は実物と一致する場合のみ使用してください。寸法コピーは同じ実寸の場合のみ使い、サイズ名・色は子SKUごとに入力し、共通仕様のコピーは実物・同梱品が同じ場合のみ使用してください。','muted'));
+  form.append(node('p','コピーは実物・同梱品の仕様が同じ場合に使用してください。入力済みの項目は上書きされません。子SKUごとに異なる項目は確認・修正してください。','muted'));
   const button=node('button',full?'一括修正して再申請':'全子SKUの不足項目を確認');button.type='submit';
   form.append(button,result);parent.append(form);
   if(full&&!controls.size){button.disabled=true;result.textContent='入力可能な不足項目がありません。上の確認事項を確認してください。';return;}
