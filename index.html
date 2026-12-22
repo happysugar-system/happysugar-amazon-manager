@@ -1006,6 +1006,32 @@ $('masterRetireOpen').onclick=()=>{
 };
 $('store').addEventListener('change',()=>{masterRetirePage=0;masterRetireSelected.clear();void loadMasterRetirements();});
 
+function keywordTerms(value) {
+  const seen=new Set();
+  return String(value??'').trim().split(/\s+/u).filter(term=>{
+    const key=term.normalize('NFKC').toLowerCase().replace(/指無し/g,'指なし');
+    if(!key || seen.has(key) || /https?:\/\/|@/i.test(term))return false;
+    seen.add(key);return true;
+  });
+}
+function fitsKeyword(text){
+  return !!text && [...text].length<=165 && new TextEncoder().encode(text).length<=500;
+}
+function packKeywords(terms){
+  let text='';
+  for(const term of terms){
+    const candidate=text?text+' '+term:term;
+    if(fitsKeyword(candidate))text=candidate;
+  }
+  return text;
+}
+function shortenKeywords(value){
+  const terms=keywordTerms(value), all=terms.join(' ');
+  if(fitsKeyword(all))return all;
+  const filler=new Set(['便利','おすすめ','人気','多用途','作業快適','使いやすい','高品質','最高','万能']);
+  return packKeywords(terms.filter(term=>!filler.has(term.normalize('NFKC'))));
+}
+
 function renderCatalogDetail(parent,record) {
   const panel=node('div');
   panel.id='catalogDetail';
@@ -1025,13 +1051,50 @@ function renderCatalogDetail(parent,record) {
     const count=node('p','','muted'), result=node('p','','muted');
     result.setAttribute('role','status');
     const button=node('button','修正してAmazonに更新');
-    let busy=false, done=false, timer;
+    const free=node('button','自動短縮（無料）'), ai=node('button','AIで最適化（少額有料）');
+    free.type=ai.type='button';
+    const suggestionStatus=node('p','','muted');suggestionStatus.setAttribute('role','status');
+    let busy=false, done=false, optimizing=false, timer;
+    const applySuggestion=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
     const validate=()=>{
       const value=input.value.trim(), length=[...value].length, bytes=new TextEncoder().encode(value).length;
       count.textContent=length+' / 165文字 ／ UTF-8 '+bytes+' / 500バイト'+(length>165?'（あと'+(length-165)+'文字削減）':bytes>500?'（バイト数超過）':'');
-      button.disabled=busy || done || !length || length>165 || bytes>500 || value===finding.keyword_text;
+      button.disabled=busy || done || optimizing || !length || length>165 || bytes>500 || value===finding.keyword_text;
+      free.disabled=busy || done || optimizing || !length;
+      ai.disabled=busy || done || optimizing;
     };
     input.addEventListener('input',()=>{form.dataset.dirty='true';keywordDrafts.set(draftKey,input.value);validate();});
+    free.onclick=()=>{
+      const shortened=shortenKeywords(input.value);
+      if(!shortened){suggestionStatus.textContent='単語の区切りを確認して手入力してください。';return;}
+      applySuggestion(shortened);
+      suggestionStatus.textContent='無料で短縮しました。内容を確認してAmazonに更新してください。';
+    };
+    ai.onclick=async()=>{
+      if(ai.disabled)return;
+      const actor=activeUserId, before=input.value;
+      optimizing=true;validate();
+      suggestionStatus.textContent='AIが元の検索キーワードを最適化しています…';
+      try{
+        const {data,error}=await db.functions.invoke('oem-keyword-optimize',{body:{store:record.account_code,sku:record.amazon_sku,asin:record.asin,original:finding.keyword_text}});
+        if(error){
+          let reason='AI最適化に失敗しました。無料の自動短縮も利用できます。';
+          try{const body=await error.context?.json();if(typeof body?.error==='string')reason=body.error;}catch{}
+          throw Error(reason);
+        }
+        if(!fitsKeyword(data?.keywords))throw Error('AIの候補を検証できませんでした。');
+        if(activeUserId!==actor)return;
+        if(form.isConnected && !busy && !done && input.value===before){
+          applySuggestion(data.keywords);
+          suggestionStatus.textContent=(data.cached?'保存済みのAI候補を取得しました（追加AI料金なし）。':'AIで最適化しました。')+' 内容を確認してAmazonに更新してください。';
+        }else if(form.isConnected){
+          suggestionStatus.textContent='入力内容が変更されたため上書きしませんでした。もう一度AI候補を取得できます。';
+        }else if(!keywordDrafts.has(draftKey)||keywordDrafts.get(draftKey)===before){
+          keywordDrafts.set(draftKey,data.keywords);
+        }
+      }catch(error){if(form.isConnected)suggestionStatus.textContent=error.message||'AI最適化に失敗しました。';}
+      finally{optimizing=false;if(form.isConnected)validate();}
+    };
     const refresh=async(id)=>{
       clearTimeout(timer);
       if(!form.isConnected)return;
@@ -1067,7 +1130,7 @@ function renderCatalogDetail(parent,record) {
         await refresh(data);
       }catch(error){busy=false;input.readOnly=false;result.textContent=error.message || '通信エラー。更新状況を確認してください。';validate();}
     };
-    form.append(label,count,button,result);panel.append(form);validate();queueMicrotask(()=>refresh());
+    form.append(label,count,free,ai,suggestionStatus,button,result);panel.append(form);validate();queueMicrotask(()=>refresh());
   }
   if (record.unavailable?.length) panel.append(node('p','取得不可・未確認 '+record.unavailable.join('、'),'muted'));
   const seller=node('a','Seller Centralで出品情報を確認');

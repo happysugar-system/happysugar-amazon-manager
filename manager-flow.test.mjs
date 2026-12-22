@@ -157,3 +157,23 @@ test('keyword drafts are isolated by store SKU ASIN and original text and cleare
  assert.ok(text.includes('keywordDrafts.delete(draftKey)'));
  assert.ok(text.includes('keywordDrafts.clear()'));
 });
+
+test('free keyword shortening keeps entire terms, removes duplicate variants, and respects both limits',()=>{
+ const ctx=vm.createContext({TextEncoder});
+ vm.runInContext(slice('function keywordTerms(', 'function renderCatalogDetail('),ctx);
+ const shorten=value=>vm.runInContext('shortenKeywords('+JSON.stringify(value)+')',ctx);
+ assert.equal(shorten('手袋 手袋 指無し 指なし DIY diy'),'手袋 指無し DIY');
+ const text=Array.from({length:80},(_,i)=>'単語'+i).join(' ')+' 便利 人気';
+ const result=shorten(text);
+ assert.ok([...result].length<=165&&Buffer.byteLength(result)<=500);
+ assert.ok(result.split(' ').every(w=>text.split(' ').includes(w)));
+ assert.ok(!result.includes('便利'));
+ assert.equal(shorten('😀'.repeat(200)),'');
+});
+test('AI and free shortening only edit the draft; Amazon update still requires form submit',()=>{
+ const block=slice('free.onclick=()=>{','const refresh=async(id)=>{');
+ assert.ok(block.includes("db.functions.invoke('oem-keyword-optimize'"));
+ assert.ok(block.includes('applySuggestion(data.keywords)'));
+ assert.ok(!block.includes('request_oem_amazon_long_keywords'));
+ assert.ok(text.includes("operationRpc('request_oem_amazon_long_keywords'"));
+});
