@@ -1265,14 +1265,15 @@ function catalogRepairField(f){
  return null;
 }
 
-function addCatalogAttributeRepair(parent,record,attribute,findings){
+function catalogPendingAttribute(status){return ['waiting','queued','sending','submitted'].includes(status);}
+function addCatalogAttributeRepair(parent,record,attribute,findings,onChange=()=>{} ){
   const box=node('div'),open=node('button',findings[0].label+' を修正'),status=node('p','','muted'),form=node('form');
   open.type='button';form.hidden=true;status.setAttribute('role','status');
   const holder=node('div'),family=node('div'),actions=node('div'),send=node('button','修正してAmazonに更新'),restore=node('button','元の内容に戻す'),add=node('button','入力欄を追加');
   restore.type=add.type='button';send.type='submit';
   const identity={store:record.account_code,sku:record.amazon_sku,asin:record.asin,attribute};
-  let schema=null,original=[],rows=[],busy=false,done=false,id=null,timer=null,started=false;
-  const setBusy=value=>{busy=value;send.disabled=restore.disabled=add.disabled=value||done;for(const el of form.querySelectorAll('input,textarea,select,button'))if(el!==send&&el!==restore&&el!==add)el.disabled=value||done;};
+  let schema=null,original=[],rows=[],busy=false,done=false,id=null,timer=null,started=false,baseline='';
+  const setBusy=value=>{busy=value;send.disabled=restore.disabled=add.disabled=value||done;for(const el of form.querySelectorAll('input,textarea,select,button'))if(el!==send&&el!==restore&&el!==add)el.disabled=value||done;onChange();};
   const call=async body=>{const {data,error}=await db.functions.invoke('oem-catalog-attribute-repair',{body:{...identity,...body}});if(error){let msg='Amazon商品情報の取得・更新に失敗しました。';try{msg=(await error.context?.json())?.error||msg;}catch{}throw Error(msg);}return data;};
   const renderInput=(container,s,value,name)=>{
     if(s.type==='object'){
@@ -1314,7 +1315,7 @@ function addCatalogAttributeRepair(parent,record,attribute,findings){
       let q=db.from('oem_catalog_attribute_repairs').select('id,status,response,findings').eq('account_code',identity.store).eq('amazon_sku',identity.sku).eq('asin',identity.asin).eq('attribute_name',attribute);
       if(id)q=q.eq('id',id);else q=q.order('requested_at',{ascending:false}).limit(1);
       const {data,error}=await q.maybeSingle();if(error)throw error;
-      if(data&&['queued','sending','submitted'].includes(data.status)){id=data.id;setBusy(true);status.textContent=data.response||'Amazonへの自動更新を待っています。';timer=setTimeout(check,15000);return;}
+      if(data&&catalogPendingAttribute(data.status)){id=data.id;setBusy(true);status.textContent=data.response||'Amazonへの自動更新を待っています。';timer=setTimeout(check,15000);return;}
       if(data?.status==='verified'&&id){done=true;setBusy(false);status.textContent=data.response;const row=catalogRows.find(r=>r.account_code===record.account_code&&r.amazon_sku===record.amazon_sku&&r.asin===record.asin);
         if(row){const remaining=row.findings.filter(f=>!data.findings?.some(old=>JSON.stringify([old.code,old.category,old.label])===JSON.stringify([f.code,f.category,f.label])));catalogRows=catalogRows.map(r=>r===row?{...r,findings:remaining}:r).filter(r=>r.findings.length);renderPreservingScroll();}return;}
       if(data?.status==='failed')status.textContent=data.response||'更新できませんでした。';
@@ -1322,7 +1323,7 @@ function addCatalogAttributeRepair(parent,record,attribute,findings){
       if(!schema)await inspect();
     }catch{status.textContent='更新状態の取得に失敗しました。再確認します。';timer=setTimeout(check,30000);}
   };
-  const inspect=async()=>{open.disabled=true;status.textContent='Amazonの現在値と入力定義を取得中です。';try{const data=await call({action:'inspect'});if(!box.isConnected)return;schema=data.fields;original=data.original;family.replaceChildren();if(data.variation){const v=data.variation;family.append(node('p','親SKU：'+v.parentSku+' ／ テーマ：'+v.parentTheme.join('、')),node('p','他の子SKUの色・テーマ（変更しません）','muted'));for(const c of v.children)family.append(node('p',c.sku+' ／ '+c.color.join('、')+' ／ '+c.theme.join('、'),'muted'));if(attribute==='variation_theme')family.append(node('p','親と他の子SKUが既に同じ有効なテーマの場合のみ修正できます。','muted'));}draw(original);form.hidden=false;open.hidden=true;status.textContent='実際の商品仕様を確認して入力してください。';}catch(e){status.textContent=e.message;open.disabled=false;}};
+  const inspect=async()=>{open.disabled=true;status.textContent='Amazonの現在値と入力定義を取得中です。';try{const data=await call({action:'inspect'});if(!box.isConnected)return;schema=data.fields;original=data.original;family.replaceChildren();if(data.variation){const v=data.variation;family.append(node('p','親SKU：'+v.parentSku+' ／ テーマ：'+v.parentTheme.join('、')),node('p','他の子SKUの色・テーマ（変更しません）','muted'));for(const c of v.children)family.append(node('p',c.sku+' ／ '+c.color.join('、')+' ／ '+c.theme.join('、'),'muted'));if(attribute==='variation_theme')family.append(node('p','親と他の子SKUが既に同じ有効なテーマの場合のみ修正できます。','muted'));}draw(original);baseline=JSON.stringify(collect());form.hidden=false;open.hidden=true;onChange();status.textContent='実際の商品仕様を確認して入力してください。';}catch(e){status.textContent=e.message;open.disabled=false;}};
   open.onclick=()=>{if(started&&busy)return;started=true;open.disabled=true;void check();};
   add.onclick=()=>draw([...rows.map(get=>get()),{}]);restore.onclick=()=>{draw(original);status.textContent='Amazon登録時の内容に戻しました。';};
   if(catalogTextFields.has(attribute)){
@@ -1331,8 +1332,11 @@ function addCatalogAttributeRepair(parent,record,attribute,findings){
     ai.onclick=async()=>{if(busy||done)return;setBusy(true);status.textContent='競合と自社商品情報から候補を作成中です。';try{const data=await call({action:'suggest',competitor:competitor.value});if(!box.isConnected)return;draw(data.values);sources.replaceChildren();for(const ref of data.references??[]){const link=node('a','参考：'+ref.title);link.href='https://www.amazon.co.jp/dp/'+ref.asin;link.target='_blank';link.rel='noopener noreferrer';sources.append(link,node('p',''));}status.textContent=(data.cached?'保存済みAI候補です（追加AI料金なし）。':'AI候補です。')+'実際の仕様に合うことを確認して更新してください。';}catch(e){status.textContent=e.message;}finally{setBusy(false);}};
     actions.append(label,ai,sources);
   }
-  form.onsubmit=async event=>{event.preventDefault();if(busy||done)return;const values=collect();setBusy(true);try{const data=await call({action:'submit',original,values});id=data.id;status.textContent='更新を受付しました。自動反映確認します。';await check();}catch(e){status.textContent=e.message;setBusy(false);}};
+  const accept=nextId=>{id=nextId;status.textContent='順番待ち：自動でAmazonへ更新します。';setBusy(true);void check();};
+  form.onsubmit=async event=>{event.preventDefault();if(busy||done)return;const values=collect();setBusy(true);try{const data=await call({action:'submit',original,values});accept(data.id);}catch(e){status.textContent=e.message;setBusy(false);if(/すでに受付済み/.test(e.message))void check();}};
+  form.addEventListener('input',onChange);form.addEventListener('change',onChange);
   form.append(family,holder,add,actions,restore,send);box.append(open,form,status);parent.append(box);
+  return {attribute,dirty:()=>!!schema&&!busy&&!done&&!form.hidden&&JSON.stringify(collect())!==baseline,entry:()=>({attribute,original,values:collect()}),setBusy,accept};
 }
 
 function renderCatalogDetail(parent,record) {
@@ -1346,7 +1350,23 @@ function renderCatalogDetail(parent,record) {
   if(isAdmin && record.asin) for(const variant of new Set(record.findings.map(catalogImageVariant).filter(Boolean)))addCatalogImageRepair(panel,record,variant);
   if(isAdmin&&record.asin&&record.findings.some(f=>extendedImageCodes.has(String(f.code))))addCatalogMissingImages(panel,record);
   if(isAdmin&&record.asin&&record.findings.some(f=>f.category==='aplus'))addCatalogAplusRepair(panel,record);
-  if(isAdmin&&record.asin)for(const attribute of new Set(record.findings.map(catalogRepairField).filter(Boolean))){if(attribute==='variation_theme')addCatalogVariationGroupRepair(panel,record);else addCatalogAttributeRepair(panel,record,attribute,record.findings.filter(f=>catalogRepairField(f)===attribute));}
+  if(isAdmin&&record.asin){
+    const editors=[],batchBar=node('div'),batch=node('button','修正した項目をまとめてAmazonに更新'),batchStatus=node('p','','muted');let batchBusy=false;
+    batch.type='button';batchStatus.setAttribute('role','status');
+    const refreshBatch=()=>{const count=editors.filter(e=>e.dirty()).length;batch.disabled=batchBusy||count<2;batch.textContent=count?'修正した'+count+'項目をまとめてAmazonに更新':'修正した項目をまとめてAmazonに更新';};
+    for(const attribute of new Set(record.findings.map(catalogRepairField).filter(Boolean))){if(attribute==='variation_theme')addCatalogVariationGroupRepair(panel,record);else editors.push(addCatalogAttributeRepair(panel,record,attribute,record.findings.filter(f=>catalogRepairField(f)===attribute),refreshBatch));}
+    if(editors.length>1){
+      batch.onclick=async()=>{if(batchBusy)return;const selected=editors.filter(e=>e.dirty());if(selected.length<2)return;const entries=selected.map(e=>e.entry());batchBusy=true;selected.forEach(e=>e.setBusy(true));refreshBatch();batchStatus.textContent='修正内容をまとめて確認しています。';
+        try{const {data,error}=await db.functions.invoke('oem-catalog-attribute-repair',{body:{action:'submit_batch',store:record.account_code,sku:record.amazon_sku,asin:record.asin,entries}});
+          if(error){let message='受付結果を確認できませんでした。';try{message=(await error.context?.json())?.error||message;}catch{}throw Error(message);}
+          if(!Array.isArray(data?.items)||selected.some(e=>!data.items.some(x=>x.attribute===e.attribute&&x.id)))throw Error('受付結果を確認できませんでした。各項目の状況を確認してください。');
+          for(const e of selected)e.accept(data.items.find(x=>x.attribute===e.attribute).id);
+          batchStatus.textContent=selected.length+'項目を受付しました。順番に自動更新します。';
+        }catch(e){batchStatus.textContent=e.message;selected.forEach(v=>v.setBusy(false));}finally{batchBusy=false;refreshBatch();}
+      };
+      batchBar.append(node('p','複数項目は入力後にまとめて送信できます。画像・A+・検索キーワード・親子テーマの修正は各専用ボタンから送信してください。','muted'),batch,batchStatus);panel.append(batchBar);refreshBatch();
+    }
+  }
   if(record.findings.some(f=>!catalogRepairField(f)&&!catalogImageVariant(f)&&!extendedImageCodes.has(String(f.code))&&f.category!=='aplus'&&!['long_keywords','missing_keywords'].includes(f.code)))panel.append(node('p','この画面で修正できない不備（権利・書類・商品照合・その他）は下のSeller Centralリンクで確認してください。','muted'));
   for (const finding of record.findings.filter(f=>f.code==='long_keywords')) {
     if (typeof finding.keyword_text!=='string' || !isAdmin || !record.asin) {

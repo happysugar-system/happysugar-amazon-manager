@@ -266,3 +266,11 @@ test('existing product thumbnails use cached Amazon images, with safe fallback; 
  assert.equal(vm.runInContext('thumbnail({checkpoint:{}})',ctx),null);
  assert.match(slice('async function loadCatalog(', 'function renderAmazonTotals('),/retirement_status,main_image_url/);
 });
+
+test('catalog attribute waiting state polls automatically and supports one explicit atomic batch submission',()=>{
+ assert.match(text,/function catalogPendingAttribute\(status\)\{return \['waiting','queued','sending','submitted'\]/);
+ assert.match(text,/if\(data&&catalogPendingAttribute\(data.status\)\)/);
+ assert.match(text,/action:'submit_batch',store:record.account_code,sku:record.amazon_sku,asin:record.asin,entries/);
+ assert.match(text,/const selected=editors.filter\(e=>e.dirty\(\)\)/);
+ assert.match(text,/JSON.stringify\(collect\(\)\)!==baseline/);
+});
