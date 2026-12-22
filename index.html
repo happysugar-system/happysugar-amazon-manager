@@ -458,7 +458,7 @@ function filterCard(label, total, filter, value, className = '') {
 }
 
 const reviewGroups = {
-  all:'すべて',registration_work:'新規登録作業',master_identity:'商品マスター照合',page_improvement:'既存商品ページ改善',keywords:'検索キーワード（未入力・166文字以上）',aplus:'A+未登録・不備',images:'画像不足',
+  all:'すべて',registration_work:'新規登録作業',master_identity:'商品マスター照合',page_improvement:'既存商品ページ改善',keywords:'検索キーワード（未入力・166文字以上）',aplus:'A+未登録・不備',images:'画像不足・画像エラー',
   text:'タイトル・文章不足',specs:'商品仕様・数量',variation:'バリエーション',
   cost:'原価・FBA料金',identity:'既存商品照合',amazon:'Amazonエラー',other:'その他'
 };
@@ -468,6 +468,7 @@ function amazonKey(value) {
 }
 function reviewCategories(job) {
   const keys = new Set((job._catalog?.findings ?? []).map(item=>item.category));
+  if((job._catalog?.findings??[]).some(catalogImageVariant))keys.add('images');
   if (!job._catalogOnly) {
     const cp=job.checkpoint || {}, detail=cp.node_review_detail;
     const message=[job.last_error,cp.node_progress?.outcome].join(' ');
@@ -1032,12 +1033,98 @@ function shortenKeywords(value){
   return packKeywords(terms.filter(term=>!filler.has(term.normalize('NFKC'))));
 }
 
+
+function catalogImageVariant(finding){
+  return String(finding?.code)==='100238'?String(finding.label||'').match(/^画像(MAIN|PT(?:0[1-9]|[1-9][0-9]))はAmazon/)?.[1]||null:null;
+}
+function imageVariantLabel(variant){return variant==='MAIN'?'1枚目（メイン画像）':(Number(variant.slice(2))+1)+'枚目の画像（'+variant+'）';}
+function removeVerifiedImageFinding(record,variant){
+  const row=catalogRows.find(r=>r.account_code===record.account_code&&r.amazon_sku===record.amazon_sku&&r.asin===record.asin);
+  if(!row)return;
+  const findings=row.findings.filter(f=>catalogImageVariant(f)!==variant);
+  if(findings.length===row.findings.length)return;
+  catalogRows=catalogRows.map(r=>r===row?{...r,findings}:r).filter(r=>r.findings.length);
+  renderPreservingScroll();
+}
+function addCatalogImageRepair(parent,record,variant){
+  const form=node('form'), title=node('h4',imageVariantLabel(variant)+'の差し替え');
+  const status=node('p','画像情報を確認中です。','muted');status.setAttribute('role','status');
+  const oldImage=node('div'), preview=node('div'), choose=node('input');
+  choose.type='file';choose.accept='image/jpeg,image/png';choose.disabled=true;
+  const label=node('label','修正画像（JPEG・PNG、10MB以内）');label.append(choose);
+  const send=node('button','この画像だけAmazonに更新');send.disabled=true;
+  const retry=node('button','画像情報を再取得');retry.type='button';retry.hidden=true;
+  let original=null,ready=false,busy=false,done=false,timer=null,requestId=null;
+  const identity={store:record.account_code,sku:record.amazon_sku,asin:record.asin,variant};
+  const syncControls=()=>{choose.disabled=!ready||busy||done;send.disabled=choose.disabled||!choose.files?.[0];};
+  const errorText=async(error,fallback)=>{try{const data=await error?.context?.json();if(typeof data?.error==='string')return data.error;}catch{}return fallback;};
+  const showImage=(container,url,labelText)=>{
+    if(typeof url!=='string'||!/^https:\/\//i.test(url))return;
+    const caption=node('p',labelText,'muted'),img=node('img');img.src=url;img.alt=labelText;img.style.cssText='display:block;max-width:100%;max-height:320px;object-fit:contain';img.referrerPolicy='no-referrer';
+    const link=node('a','元画像を別タブで開く');link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+    img.onerror=()=>{img.hidden=true;caption.textContent=labelText+'（プレビュー取得不可）';};
+    container.append(caption,img,link);
+  };
+  const inspect=async()=>{
+    if(!form.isConnected||busy||done)return;
+    ready=false;syncControls();retry.hidden=true;status.textContent='Amazonの該当画像を取得中です。';
+    try{
+      const {data,error}=await db.functions.invoke('oem-image-repair',{body:{action:'inspect',...identity}});
+      if(!form.isConnected)return;
+      if(error)throw Error(await errorText(error,'画像情報を取得できませんでした。'));
+      original=data.original??null;oldImage.replaceChildren();
+      showImage(oldImage,data.source,'Amazonに送信されている元画像');
+      if(data.published&&data.published!==data.source)showImage(oldImage,data.published,'Amazonで公開されている同じ画像枠');
+      if(!oldImage.childNodes.length)oldImage.append(node('p','現行画像は取得できませんでした。画像枠を確認して修正画像を選択してください。','muted'));
+      ready=true;status.textContent='修正画像を選択して確認後に送信してください。';
+    }catch(e){if(form.isConnected){status.textContent=e.message;retry.hidden=false;}}
+    syncControls();
+  };
+  const check=async()=>{
+    clearTimeout(timer);if(!form.isConnected)return;
+    try{
+      let q=db.from('oem_amazon_image_updates').select('id,status,response').eq('account_code',record.account_code).eq('amazon_sku',record.amazon_sku).eq('asin',record.asin).eq('variant',variant);
+      if(requestId)q=q.eq('id',requestId);else q=q.order('requested_at',{ascending:false}).limit(1);
+      const {data,error}=await q.maybeSingle();if(error)throw error;if(!form.isConnected)return;
+      if(data&&['queued','sending','submitted'].includes(data.status)){
+        busy=true;requestId=data.id;status.textContent=data.response||'受付済みです。Amazonへ自動送信します。';timer=setTimeout(check,15000);
+      }else if(data?.status==='verified'&&requestId){busy=false;done=true;status.textContent='Amazonで画像の更新とエラー解消を確認しました。';removeVerifiedImageFinding(record,variant);}
+      else if(data?.status==='failed'){busy=false;requestId=null;status.textContent=data.response||'更新できませんでした。';retry.hidden=false;}
+      else {busy=false;if(!ready)void inspect();}
+    }catch{status.textContent='更新状況を取得できませんでした。再確認します。';timer=setTimeout(check,30000);}
+    syncControls();
+  };
+  choose.onchange=()=>{
+    preview.replaceChildren();const file=choose.files?.[0];if(!file){syncControls();return;}
+    if(!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){choose.value='';status.textContent='JPEGまたはPNG、10MB以内の画像を選択してください。';syncControls();return;}
+    const img=node('img');img.alt='差し替え予定画像';img.style.cssText='display:block;max-width:100%;max-height:320px;object-fit:contain';
+    const url=URL.createObjectURL(file);img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>{URL.revokeObjectURL(url);choose.value='';preview.replaceChildren();status.textContent='画像を開けませんでした。';syncControls();};img.src=url;
+    preview.append(node('p','差し替え予定画像','muted'),img);syncControls();
+  };
+  retry.onclick=()=>void inspect();
+  form.onsubmit=async event=>{
+    event.preventDefault();if(send.disabled||busy||!ready)return;
+    const file=choose.files?.[0];if(!file)return;
+    busy=true;syncControls();status.textContent='画像を保存して更新を受け付けています。';
+    const fd=new FormData();for(const [key,value] of Object.entries({...identity,action:'upload',original:original??''}))fd.append(key,value);fd.append('image',file);
+    try{
+      const {data,error}=await db.functions.invoke('oem-image-repair',{body:fd});
+      if(error)throw Error(await errorText(error,'画像の更新を受け付けられませんでした。'));
+      requestId=data.id;status.textContent='受付済みです。Amazonへ自動送信します。';await check();
+    }catch(e){busy=false;status.textContent=e.message;syncControls();timer=setTimeout(check,15000);}
+  };
+  form.append(title,oldImage,label,preview,send,retry,status);parent.append(form);queueMicrotask(check);
+}
+
 function renderCatalogDetail(parent,record) {
   const panel=node('div');
   panel.id='catalogDetail';
   panel.append(node('h3','Amazon登録情報'),node('p','Amazon SKU '+record.amazon_sku+' ／ ASIN '+(record.asin || '取得不可')));
-  for (const finding of record.findings)
-    panel.append(node('p',(reviewGroups[finding.category] || 'その他')+' ／ '+finding.label));
+  for (const finding of record.findings) {
+    const variant=catalogImageVariant(finding);
+    panel.append(node('p',variant?imageVariantLabel(variant)+' ／ Amazon画像基準に違反しています。':(reviewGroups[finding.category] || 'その他')+' ／ '+finding.label));
+  }
+  if(isAdmin && record.asin) for(const variant of new Set(record.findings.map(catalogImageVariant).filter(Boolean)))addCatalogImageRepair(panel,record,variant);
   for (const finding of record.findings.filter(f=>f.code==='long_keywords')) {
     if (typeof finding.keyword_text!=='string' || !isAdmin || !record.asin) {
       if (typeof finding.keyword_text==='string') panel.append(node('p','現在の検索キーワード：'+finding.keyword_text));

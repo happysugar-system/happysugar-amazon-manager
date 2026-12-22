@@ -183,3 +183,12 @@ test('verified long keyword correction removes only the matching finding without
  vm.runInContext("function renderPreservingScroll(){renders++}"+slice('const removeVerifiedFinding=()=>{','const refresh=async(id)=>{')+'removeVerifiedFinding();',ctx);
  assert.equal(ctx.catalogRows.length,2);assert.equal(ctx.catalogRows[0].findings.length,1);assert.equal(ctx.catalogRows[0].findings[0].code,'100238');assert.equal(ctx.catalogRows[1].findings[0].code,'long_keywords');assert.equal(ctx.renders,1);
 });
+
+test('catalog image repair labels the exact slot and removes only the verified image error',()=>{
+ const ctx=vm.createContext({catalogRows:[{account_code:'A',amazon_sku:'S',asin:'B',findings:[{code:'100238',label:'画像PT06はAmazonの画像基準に違反しています。'},{code:'100238',label:'画像PT07はAmazonの画像基準に違反しています。'},{code:'long_keywords'}]}],renders:0});
+ vm.runInContext("function renderPreservingScroll(){renders++}"+slice('function catalogImageVariant(','function addCatalogImageRepair('),ctx);
+ assert.equal(vm.runInContext("imageVariantLabel('PT06')",ctx),'7枚目の画像（PT06）');
+ vm.runInContext("removeVerifiedImageFinding({account_code:'A',amazon_sku:'S',asin:'B'},'PT06')",ctx);
+ assert.deepEqual(Array.from(ctx.catalogRows[0].findings,f=>f.code),['100238','long_keywords']);
+ assert.equal(ctx.renders,1);
+});
