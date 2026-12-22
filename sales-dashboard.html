@@ -149,11 +149,11 @@ let manageBusy=false,manageSequence=0;
 const manageDialog=$("manageDialog"), manageMessage=$("manageMessage");
 $("manageClose").onclick=()=>{if(!manageBusy)manageDialog.close()};
 manageDialog.addEventListener("cancel",e=>{if(manageBusy)e.preventDefault()});
-manageDialog.addEventListener("close",()=>{manageSequence++;$("manageBody").replaceChildren();$("manageActions").replaceChildren();$("manageStats").replaceChildren()});
+manageDialog.addEventListener("close",()=>{if(manageDialog.open)return;manageSequence++;$("manageBody").replaceChildren();$("manageActions").replaceChildren();$("manageStats").replaceChildren()});
 async function manageReq(p,body){if(!session)throw Error("再ログインしてください");if(Date.now()>(session.expiry||0)-60000)await renew();const r=await fetch(BASE+"/functions/v1/hs-sales-product-manage",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},body:JSON.stringify({account:p.store,sku:p.sku,asin:p.asin,...body})});const x=await r.json();if(!r.ok)throw Error(x.error||"取得できません");return x}
 function manageButton(label,callback,parent=$("manageActions")){const b=document.createElement("button");b.className="iconbtn";b.type="button";b.textContent=label;b.onclick=callback;parent.append(b);return b}
 function detailMetrics(items){return '<div class="product-metrics">'+items.map(([k,v])=>'<div><span>'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join("")+'</div>'}
-function openManage(p,mode){
+function openManage(p,mode,cursor=null){
  if(!p||!session||manageBusy||changeBusy)return;
  const seq=++manageSequence;
  $("manageHeading").textContent=mode==="ads"?"広告管理":"在庫・出品";
@@ -174,13 +174,13 @@ function openManage(p,mode){
  manageButton("↻ 最新状態を取得",()=>openManage(p,mode));
  if(!manageDialog.open)manageDialog.showModal();
  (async()=>{try{
- const x=await manageReq(p,{action:mode});if(!manageDialog.open||seq!==manageSequence)return;
+ const x=await manageReq(p,{action:mode,...(cursor?{cursor}:{})});if(!manageDialog.open||seq!==manageSequence)return;
  manageMessage.textContent="Amazon確認："+fmt(x.checkedAt);
  if(mode==="listing"){
  const st=Array.isArray(x.status)?x.status:[],map={BUYABLE:"購入可能",DISCOVERABLE:"検索表示可能"};
  $("manageBody").innerHTML='<div class="alert"><strong class="manage-state '+(st.includes("BUYABLE")?"":"off")+'">'+(st.includes("BUYABLE")?"販売中":"購入不可・要確認")+'</strong><p>'+esc(st.map(t=>map[t]||t).join(" / ")||"状態未取得")+'</p>'+detailMetrics([["現在の通常販売価格",yen(x.price)],["Amazon出品タイトル",x.title||"未取得"]])+ (x.offers||[]).map(a=>'<p class="hint">'+esc(a.type||"出品価格")+'：'+esc(a.price?.currencyCode||"")+' '+esc(a.price?.amount??"—")+'</p>').join("")+'</div><div class="alert"><strong>配送・在庫状況（Amazon出品API）</strong>'+((x.fulfillment||[]).map(f=>'<p>'+esc(f.channel==="DEFAULT"?"自己発送":f.channel==="AMAZON_JP"?"FBA":f.channel)+'：'+esc(f.quantity==null?"数量未提供":f.quantity+" 個")+'</p>').join("")||'<p class="hint">配送情報なし</p>')+'</div><div class="alert"><strong>Amazonの出品警告・エラー</strong>'+((x.issues||[]).map(i=>'<p class="'+(i.severity==="ERROR"?"negative":"hint")+'">'+esc(i.severity+" / "+i.message)+'</p>').join("")||'<p>取得結果に警告・エラーなし</p>')+'</div><p class="hint"><a target="_blank" rel="noopener noreferrer" href="https://www.amazon.co.jp/dp/'+esc(p.asin)+'">購入者向け商品ページを見る（任意）</a></p>';
  }else{
- manageMessage.textContent+=(x.partial?" ／ 一覧は取得上限あり（表示された広告のみ操作可）":"");
+ manageMessage.textContent+=(x.partial?" ／ 続きの取得が可能です":" ／ この範囲の取得完了");if(x.nextToken)manageButton("続きの広告を取得",()=>openManage(p,"ads",x.nextToken));
  if(!x.ads?.length){$("manageBody").textContent=x.partial?"取得範囲内に一致する広告がありません。全件取得ではありません。":"配信中・一時停止中の一致するSP商品広告はありません。";return}
  for(const a of x.ads){const div=document.createElement("div");div.className="alert";div.innerHTML='<strong>'+esc(a.campaignName||("キャンペーン "+a.campaignId))+'</strong><p>'+esc(a.groupName||("広告グループ "+a.adGroupId))+'</p><p class="manage-state '+(a.state==="ENABLED"?"":"off")+'">'+(a.state==="ENABLED"?"商品広告：有効":"商品広告：一時停止")+'</p><p class="hint">広告ID '+esc(a.adId)+' ／ キャンペーン '+esc(a.campaignState||"未取得")+' ／ グループ '+esc(a.groupState||"未取得")+(a.budget!=null?" ／ 予算 "+esc(yen(Number(a.budget))):"")+'</p>';if(edit&&["ENABLED","PAUSED"].includes(a.state))manageButton(a.state==="ENABLED"?"この広告を一時停止":"この広告を再開",()=>changeAdState(p,a),div);$("manageBody").append(div)}
  }
