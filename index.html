@@ -325,6 +325,8 @@ function registrationView(j) {
   const view = (group, step, label, next = '', cta = '詳細を見る', target) => ({group,step,label,next,cta,target});
   if(cp.node_recovery?.result==='content_hold')return view('attention',4,'A+素材を確認','完成商品画像 '+(cp.node_recovery.productImages??'未確認')+'枚 ／ A+画像 '+(cp.node_recovery.aplusImages??'未確認')+'枚。完成画像フォルダを修正後、自動で再確認します。');
   const submitted = !!cp.node_confirmation || priceApproved(j);
+  const reason = cp.node_review_detail?.issues?.[0]?.reason;
+  const aiBudget = cp.node_review_detail?.kind==='ai_budget_wait';
   const correctionPending = j.status==='draft' && !j.asin && !cp.listing_attempted && cp.node_preflight_resume===true;
   if (j.aplus_status === 'REJECTED')
     return view('attention',4,'A+差し戻し','セラーセントラルで審査理由を確認し、A+を修正してください。');
@@ -342,8 +344,8 @@ function registrationView(j) {
       progress?.phase === 'finished' && cp.node_manual_review && !cp.node_preflight_resume &&
       !cp.node_preparation_next_at && (cp.node_safety_review || cp.node_review_detail || missingSpecs(prep))) {
     const safety = cp.node_safety_review || (cp.node_review_detail?.kind === 'safety' ? cp.node_review_detail : null);
-    return view('attention',1,safety ? '危険物規制の確認が必要' : '必須項目の確認が必要',
-      safety ? '危険物規制を選択して再申請してください。' : '不足項目を確認して再申請してください。',
+    return view('attention',1,aiBudget?'AI処理を要確認':cp.node_review_detail?.kind==='transient'?'自動準備を要確認':safety ? '危険物規制の確認が必要' : '必須項目の確認が必要',
+      aiBudget||cp.node_review_detail?.kind==='transient'?(reason||'管理者に確認してから再申請してください。'):safety ? '危険物規制を選択して再申請してください。' : '不足項目を確認して再申請してください。',
       '修正内容を見る','registrationReview');
   }
   if (['processing','queued','aplus_pending'].includes(j.status) || correctionPending || isCheckQueued(j) ||
@@ -354,8 +356,11 @@ function registrationView(j) {
     const missingPreview=previewMissing(prep);
     if (missingPreview.length && !missingSpecs(prep) && !cp.node_preflight_resume && !cp.node_preparation_next_at)
       return view('attention',1,'Amazon必須項目不足',missingPreview.map(i=>i.message).join(' ／ '),'詳細を見る');
-    if (cp.node_preflight_resume || cp.node_preparation_next_at)
+    if (cp.node_preflight_resume || cp.node_preparation_next_at) {
+      if(cp.node_preparation_next_at && (aiBudget||cp.node_review_detail?.kind==='transient'))
+        return view(submitted?'waiting':'preparing',1,aiBudget?'AI利用状況の再確認待ち':'自動準備の再試行待ち',reason==='Error'?'通信エラーのため再試行します。':reason||'原因を確認して自動で再試行します。');
       return submitted ? view('waiting',1,'自動登録中','操作は不要です。') : view('preparing',0,'登録準備中','自動で準備しています。');
+    }
     if (missingSpecs(prep))
       return view('attention',1,'必須項目の入力が必要','不足項目を入力して再申請してください。','修正内容を見る','registrationReview');
     if (j.last_error || (cp.node_waiting_for_specs && submitted) || cp.node_review_detail)
@@ -385,6 +390,7 @@ function actionGuidance(j) {
     return 'セラーセントラルと商品マスターでSKU・JAN・ASINの対応を確認してください。';
   if (outcome === 'set_changed') return '商品マスターの構成SKUと構成数量を見直してください。';
   if (j.status === 'completed') return 'ASIN・FNSKU・商品マスター反映・A+審査結果を確認してください。';
+  if (cp.node_review_detail?.kind==='ai_budget_wait') return cp.node_review_detail.issues?.[0]?.reason || 'AI利用状況を管理者が確認してください。';
   if (cp.node_review_detail?.kind==='research') return cp.preparation_result?.['入力項目定義']?.fields?.length?'下の不足項目を入力して再申請してください。':'リサーチシートの該当行で不足項目を修正してから再申請してください。';
   if (cp.node_review_detail?.kind==='quantity') return '実物と商品マスターを確認し、タイトルの数量をそろえて再申請してください。';
   return j.last_error || '完成画像フォルダと商品マスターを確認し、解消しない場合はSKUを管理者に共有してください。';
@@ -1550,6 +1556,7 @@ function repairGuidance(job,review) {
   if (/バリエーション|親子/.test(job.last_error ?? '')) return '商品マスターとSeller Centralの親子SKU・構成を確認してください。';
   if (/ブランド/.test(job.last_error ?? '')) return '承認済みの正式ブランド名を商品情報とSeller Centralで照合し、必要ならブランド承認を得てください。';
   if (review?.kind==='amazon') return '表示されたAmazonのエラーコードと属性を確認し、Seller Centralまたは登録元情報を修正してください。';
+  if (review?.kind==='ai_budget_wait') return '管理者がAI利用状況を確認してから再申請してください。予算上限は維持されます。';
   if (review?.kind==='transient') return '接続状況を確認し、復旧後に対応内容を記録してください。';
   return '再チェックで具体的な不足項目を取得します。';
 }
@@ -2231,7 +2238,7 @@ function renderAiBudget(d){
  const money=v=>'$'+Number(v??0).toFixed(4);
  const budget=Number(d.budget),spent=Number(d.spent),held=Number(d.held),used=spent+held;
  $('aiBudgetSummary').textContent=d.month+'｜推定利用額 '+money(spent)+' ／ 予算 '+money(budget)+'｜確保中 '+money(held)+'｜残り '+money(Math.max(0,budget-used))+'｜使用率 '+(budget>0?(used/budget*100).toFixed(1)+'%':'予算停止')+'｜AI呼び出し記録 '+(d.calls??0)+'件｜キャッシュ利用記録 '+(d.cache_hits??0)+'件';
- $('aiBudgetWarning').textContent=d.blocked_unknown?'課金結果未確定のため新規AI停止中':used>=budget?'予算到達：新規AI停止':used>=budget*0.8?'予算の80％以上を使用・確保しています':'';
+ $('aiBudgetWarning').textContent=d.blocked_unknown?'未確定額の上限を確認できないため新規AI停止中':used>=budget?'予算到達：新規AI停止':Number(d.uncertain_count)>0?'未確定 '+d.uncertain_count+'件（'+money(d.uncertain_held)+'）を確保したまま、残り予算内で処理します。':used>=budget*0.8?'予算の80％以上を使用・確保しています':'';
  $('aiBudgetInput').value=budget;
  $('aiBudgetStores').replaceChildren(...(d.stores??[]).map(s=>{const p=document.createElement('p');p.textContent=s.account_code+'：'+money(s.spent)+'（確保 '+money(s.held)+'）';return p;}));
  $('aiBudgetNote').textContent='集計開始：'+(d.tracked_from??'不明')+'。実装前の料金や未記録のキャッシュ利用は集計に含まれない場合があります。'+(d.historical_note??'');

@@ -113,3 +113,12 @@ test('A+ image failure retries only a registered and fully reconciled listing',(
  assert.equal(can({...j,aplus_key:'existing'}),false);
  assert.equal(can({...j,checkpoint:{...j.checkpoint,node_aplus_create_attempted:true}}),false);
 });
+
+test('budget waits and final budget failures explain why instead of silently preparing',()=>{
+  const j={id:'budget',status:'draft',checkpoint:{node_progress:{phase:'finished'},node_review_detail:{kind:'ai_budget_wait',issues:[{reason:'予算の残りが不足'}]},node_preparation_next_at:'2026-12-22T05:00:00Z'}};
+  assert.equal(evalIn('jobView('+asJob(j)+').group'),'preparing');
+  assert.equal(evalIn('jobView('+asJob(j)+').label'),'AI利用状況の再確認待ち');
+  const halted={...j,checkpoint:{...j.checkpoint,node_manual_review:true,node_preparation_next_at:null}};
+  assert.equal(evalIn('jobView('+asJob(halted)+').group'),'attention');
+  assert.equal(evalIn('jobView('+asJob(halted)+').label'),'AI処理を要確認');
+});
