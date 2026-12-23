@@ -1690,6 +1690,11 @@ function renderReview(parent,j,detail) {
     parent.append(node('p','子SKUを含むグループを再確認します。価格承認とAmazon事前検証が終わるまでは本登録しません。','muted'));
 
   }
+  if(detail.code==='variation_quantity_conflict' && !detail.childReviews?.length){
+    const fields=j.checkpoint?.node_master_snapshot?.fields||{};
+    parent.append(node('p','商品マスター構成数量：'+(fields['構成数量']||'未取得')+' ／ 現在のタイトル：'+(j.title||'未取得'),'error'),
+      node('p','下の再申請で全子SKUの最新数量を取得します。数量は自動変更されません。','muted'));
+  }
   if (detail.kind==='quantity') {
     parent.append(node('p','仕入れ単位の構成数量 '+(detail.master ?? '未取得')+
       ' ／ タイトルの数量 '+(detail.titleCounts?.join('、') || '記載なし')));
@@ -2348,6 +2353,14 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
     const savedLabels={length_cm:'長さ（cm）',width_cm:'幅（cm）',height_cm:'高さ（cm）',depth_cm:'奥行き（cm）',thickness_cm:'厚さ（cm）',size:'サイズ'};
     if(r?.safety){section.append(node('p','危険物規制は実物・素材・同梱品を確認して選択してください。','muted'));for(const evidence of r.safety.evidence||[])section.append(node('p',evidence.field+'：'+evidence.context));if(r.safety.documentsRequired)section.append(node('p','Amazon指定の安全書類の提出が必要です。','error'));}
     if(Object.keys(saved).length) section.append(node('p','保存済み：'+Object.entries(saved).map(([k,v])=>(savedLabels[k]||(k.startsWith('safety_declaration_')?'危険物規制':k))+'：'+v).join(' ／ '),'muted'));
+    if(r?.quantityEvidence){
+      const q=r.quantityEvidence;
+      section.append(node('p','親SKU：'+(q.parentSku||'未取得')+' ／ 元データの親SKU：'+(q.sourceParentSku||'未取得')),
+        node('p','構成数量：'+(q.master??'未取得')+' ／ 商品タイトル内の数量：'+(q.titleCounts?.join('、')||'記載なし'),'error'),
+        node('p','現在のタイトル：'+q.title),
+        node('p','構成SKU：'+(q.components||[]).map(p=>p.sku+' × '+p.qty).join('、')),
+        node('p','数量は実物を確認して入力してください。タイトルを修正する場合は、説明文・画像との一致も確認してください。','muted'));
+    }
     if(r?.fields?.length){
       const inputs=new Map();controls.set(item.ourSku,inputs);
       for(const d of r.fields){
@@ -2366,7 +2379,28 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
         }
         input.value=String(saved[d.key]??(d.key.endsWith('__unit')?d.value??'':''));
         const label=node('label',specFieldLabel(d));label.append(input);section.append(label);
-        const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',item.ourSku===j.our_sku?sharedInfo:{'検索キーワード':sharedInfo['検索キーワード']});
+        if(d.key.startsWith('variation_quantity_')){
+          input.type='hidden';input.required=false;
+          const method=node('select');method.required=true;
+          method.append(new Option('対応方法を選択',''),new Option('仕入れ時点でセットになっている','pack'),new Option('商品タイトルを修正する','title'));
+          const value=node('input');value.required=true;
+          const sync=()=>{
+            value.disabled=!method.value;value.hidden=!method.value;
+            value.type=method.value==='pack'?'number':'text';
+            value.min='1';value.max='999999999';value.step='1';value.maxLength=200;
+            value.placeholder=method.value==='pack'?'仕入れ1セットあたりの実際の内容数量':'修正後の正式な商品タイトル';
+            input.value=method.value==='title'?'タイトル：'+value.value.trim():value.value.trim();
+            if(method.value==='pack'&&value.value&&r?.quantityEvidence){
+              const q=r.quantityEvidence;
+              value.setCustomValidity(q.titleCounts.every(n=>n===Number(value.value)*q.master)?'':'構成数量×内容数量がタイトルの数量と一致していません。');
+            } else value.setCustomValidity('');
+          };
+          method.onchange=()=>{value.value='';sync();};value.oninput=sync;value.dataset.quantityResolution='true';
+          if(input.value){method.value=input.value.startsWith('タイトル：')?'title':'pack';value.value=method.value==='title'?input.value.slice(5):input.value;}
+          sync();label.append(method,value,node('span','仕入れ数量は変更しません。実物を確認して入力してください。','muted'));
+          inputs.set(d.key,input);continue;
+        }
+        const examplePicker=!d.key.startsWith('variation_quantity_')&&!choices&&addSpecExamplePicker(label,input,d,j.title||'',item.ourSku===j.our_sku?sharedInfo:{'検索キーワード':sharedInfo['検索キーワード']});
         const refs=input.type==='number'?[...new Set([...(numericSpecCandidates(d,j.title||'')||[]),...(d.competitorCandidates||[]).filter(v=>Number.isFinite(Number(v))&&Number(v)>0).map(Number)])]: (d.competitorCandidates||[]).filter(v=>typeof v==='string'&&(!choices||choices.some(([value])=>value===v)));
         if(refs.length&&!examplePicker){
           const picker=node('select');picker.setAttribute('aria-label',(d.label||d.key)+'の参考候補');
@@ -2396,7 +2430,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
   const button=node('button',full?'一括修正して再申請':'全子SKUの不足項目を確認');button.type='submit';
   form.append(button,result);parent.append(form);
   if(full&&!controls.size){button.disabled=true;result.textContent='入力可能な不足項目がありません。上の確認事項を確認してください。';return;}
-  form.addEventListener('input',e=>{e.target.setCustomValidity?.('');form.dataset.dirty='true';});
+  form.addEventListener('input',e=>{if(!e.target.dataset?.quantityResolution)e.target.setCustomValidity?.('');form.dataset.dirty='true';});
   let busy=false;
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||activeSubmissions.has(j.id)||!form.reportValidity())return;
