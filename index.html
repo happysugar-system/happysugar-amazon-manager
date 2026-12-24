@@ -817,7 +817,19 @@ function openDetail(j, target) {
       if(record?.parentage==='parent'){panel.append(node('p','親商品のエラーです。まず各子商品のMAIN画像を修正してください。','muted'));continue;}
       const findings=record?.findings??[];
       if(record && record.amazon_sku!==j._catalog?.amazon_sku && findings.some(f=>catalogImageVariant(f)==='MAIN')) addCatalogImageRepair(panel,record,'MAIN');
-      else if(!record) panel.append(node('p','Amazon登録情報の反映後に画像差し替えが可能になります。','muted'));
+      else if(!record){
+        const block=node('div'),message=node('p','Amazon登録情報を照合・同期します。','muted'),retry=node('button','商品情報を再照合');retry.type='button';retry.hidden=true;
+        let syncing=false,finished=false;
+        const sync=async()=>{if(syncing||finished||!block.isConnected)return;syncing=true;retry.hidden=true;message.textContent='送信済みの子SKUとAmazonの親子関係・JAN・画像エラーを照合中です。';try{
+          const {data,error}=await db.functions.invoke('oem-image-repair',{body:{action:'sync-paused',jobId:j.id,sku}});
+          if(!block.isConnected)return;
+          if(error){let reason='同期できませんでした。Amazon登録情報を確認してください。';try{reason=(await error.context?.json())?.error||reason;}catch{}throw Error(reason);}
+          const r=data?.record;if(!r||r.account_code!==j.account_code||r.amazon_sku!==sku||!r.asin||r.parentage!=='child')throw Error('子SKUの照合結果を確認できません。');
+          finished=true;catalogRows=[...catalogRows.filter(x=>!(x.account_code===r.account_code&&x.amazon_sku===r.amazon_sku)),r];
+          block.replaceChildren();addCatalogImageRepair(block,r,'MAIN');
+        }catch(e){if(block.isConnected){message.textContent=e.message;retry.hidden=false;}}finally{syncing=false;}};
+        retry.onclick=()=>void sync();block.append(message,retry);panel.append(block);queueMicrotask(sync);
+      }
     }
     f.append(panel);addListingImageResume(f,j);
   }
