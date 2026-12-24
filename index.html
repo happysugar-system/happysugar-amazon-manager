@@ -136,7 +136,7 @@ const stages={listing_wait:'Amazon登録結果・FBA情報を確認中',aplus:'A
 const activeMainImageIssues = j => Object.values(j.checkpoint?.node_main_image_issues ??
   (j.checkpoint?.node_main_image_issue ? {previous:j.checkpoint.node_main_image_issue} : {}))
   .filter(issue=>!issue.resolved_at);
-const imageLabel = j => activeMainImageIssues(j).length ? 'メイン画像修正待ち' : '';
+const imageLabel = j => j.checkpoint?.node_image_registration_pause ? '画像エラー（MAIN）・自動処理停止' : activeMainImageIssues(j).length ? '画像エラー（MAIN）' : '';
 const aplusSteps = {
   image_fetch:'画像取得',images:'画像アップロード',create:'コンテンツ作成',link:'ASIN紐付け',submit:'審査申請',review:'審査結果確認',approval:'審査承認'
 };
@@ -807,7 +807,20 @@ function openDetail(j, target) {
   }
   if (attention && !j._catalogOnly && j.stage==='validation' && !j.asin && !editableReview)
     f.append(node('p',isAdmin || j.assigned_to===activeUserId?'再検証中または状態更新待ちです。最新状態を読み込んでください。':'担当者または管理者のみ修正できます。','muted'));
-  if (isAdmin && j.status==='needs_review' && j.stage==='listing_wait' && j.checkpoint?.node_image_registration_pause) addListingImageResume(f,j);
+  if (isAdmin && j.status==='needs_review' && j.stage==='listing_wait' && j.checkpoint?.node_image_registration_pause) {
+    const paused=j.checkpoint.node_image_registration_pause;
+    const panel=node('div');panel.append(node('h3','画像エラー：修正が必要なSKU'),
+      node('p', 'メイン画像は実物を純白背景で表示し、訴求文字や演出用の箱はサブ画像に移してください。実物の付属品や数量は変えないでください。','muted'));
+    for(const sku of paused.skus??[]){
+      panel.append(node('p',sku));
+      const record=catalogRows.find(r=>r.account_code===j.account_code&&r.amazon_sku===sku&&r.asin);
+      if(record?.parentage==='parent'){panel.append(node('p','親商品のエラーです。まず各子商品のMAIN画像を修正してください。','muted'));continue;}
+      const findings=record?.findings??[];
+      if(record && record.amazon_sku!==j._catalog?.amazon_sku && findings.some(f=>catalogImageVariant(f)==='MAIN')) addCatalogImageRepair(panel,record,'MAIN');
+      else if(!record) panel.append(node('p','Amazon登録情報の反映後に画像差し替えが可能になります。','muted'));
+    }
+    f.append(panel);addListingImageResume(f,j);
+  }
   if (canRetryAplusImages(j) && (isAdmin || j.assigned_to===activeUserId)) addAplusImageRetry(f,j);
   if (!j._catalogOnly) renderDisposition(f,j);
   if (!$('detail').open) $('detail').showModal();
