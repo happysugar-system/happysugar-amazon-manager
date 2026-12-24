@@ -186,6 +186,20 @@ function addAplusImageRetry(parent,j) {
   };
   parent.append(status,button);
 }
+function addListingImageResume(parent,j) {
+  const button=node('button','画像修正後に登録結果を再確認');button.type='button';
+  const status=node('p','画像エラーで自動処理を停止中です。AmazonのMAIN画像を修正してから再開してください。送信済みSKU・価格・ASINは変更しません。','muted');
+  button.onclick=async()=>{
+    button.disabled=true;
+    try {
+      const {error}=await operationRpc('resume_oem_image_blocked_registration',{target_job:j.id,expected_updated_at:j.updated_at});
+      if(error){status.textContent=error.message;button.disabled=false;return;}
+      status.textContent='再確認を受け付けました。';
+      activeTab='waiting';if($('detail').open)$('detail').close();await load();saveView();
+    } catch {status.textContent='通信結果を確認できません。画面更新後に状態をご確認ください。';button.disabled=false;}
+  };
+  parent.append(status,button);
+}
 function errorLabel(j){
   const issues = activeMainImageIssues(j).map(issue =>
     [issue.amazon_sku, issue.message, (issue.codes || []).join(', ')].filter(Boolean).join(' / '));
@@ -793,6 +807,7 @@ function openDetail(j, target) {
   }
   if (attention && !j._catalogOnly && j.stage==='validation' && !j.asin && !editableReview)
     f.append(node('p',isAdmin || j.assigned_to===activeUserId?'再検証中または状態更新待ちです。最新状態を読み込んでください。':'担当者または管理者のみ修正できます。','muted'));
+  if (isAdmin && j.status==='needs_review' && j.stage==='listing_wait' && j.checkpoint?.node_image_registration_pause) addListingImageResume(f,j);
   if (canRetryAplusImages(j) && (isAdmin || j.assigned_to===activeUserId)) addAplusImageRetry(f,j);
   if (!j._catalogOnly) renderDisposition(f,j);
   if (!$('detail').open) $('detail').showModal();
