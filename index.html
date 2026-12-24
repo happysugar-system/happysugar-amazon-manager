@@ -1133,9 +1133,14 @@ function addCatalogImageRepair(parent,record,variant,kind='error',afterVerified=
   const label=node('label','修正画像（JPEG・PNG、10MB以内）');label.append(choose);
   const send=node('button','この画像だけAmazonに更新');send.disabled=true;
   const retry=node('button','画像情報を再取得');retry.type='button';retry.hidden=true;
-  let original=null,ready=false,busy=false,done=false,timer=null,requestId=null;
+  let original=null,ready=false,busy=false,done=false,timer=null,requestId=null,aiBusy=false,aiFile=null;
   const identity={store:record.account_code,sku:record.amazon_sku,asin:record.asin,variant,kind};
-  const syncControls=()=>{choose.disabled=!ready||busy||done;send.disabled=choose.disabled||!choose.files?.[0];};
+  const aiEligible=variant==='MAIN'&&kind==='error'&&isAdmin;
+  const aiBox=node('div'), aiGenerate=node('button','AIで修正案を生成（有料）'), aiList=node('button','保存済み修正案を確認'), aiState=node('p','','muted'), aiDrafts=node('div');
+  aiGenerate.type=aiList.type='button';aiState.setAttribute('role','status');
+  const aiNotes=node('textarea');aiNotes.placeholder='任意：修正したい点（例：訴求用の箱を除く）';aiNotes.maxLength=1200;
+  const selectedFile=()=>aiFile||choose.files?.[0];
+  const syncControls=()=>{choose.disabled=!ready||busy||done||aiBusy;send.disabled=choose.disabled||!selectedFile();aiGenerate.disabled=aiList.disabled=!ready||busy||done||aiBusy||!original;for(const b of aiDrafts.querySelectorAll('button'))b.disabled=aiList.disabled;};
   const errorText=async(error,fallback)=>{try{const data=await error?.context?.json();if(typeof data?.error==='string')return data.error;}catch{}return fallback;};
   const showImage=(container,url,labelText)=>{
     if(typeof url!=='string'||!/^https:\/\//i.test(url))return;
@@ -1151,7 +1156,7 @@ function addCatalogImageRepair(parent,record,variant,kind='error',afterVerified=
       const {data,error}=await db.functions.invoke('oem-image-repair',{body:{action:'inspect',...identity}});
       if(!form.isConnected)return;
       if(error)throw Error(await errorText(error,'画像情報を取得できませんでした。'));
-      original=data.original??null;oldImage.replaceChildren();
+      if(original!==null&&original!==data.original&&aiFile){aiFile=null;preview.replaceChildren();}original=data.original??null;oldImage.replaceChildren();
       showImage(oldImage,data.source,'Amazonに送信されている元画像');
       if(data.published&&data.published!==data.source)showImage(oldImage,data.published,'Amazonで公開されている同じ画像枠');
       if(!oldImage.childNodes.length)oldImage.append(node('p','現行画像は取得できませんでした。画像枠を確認して修正画像を選択してください。','muted'));
@@ -1173,17 +1178,33 @@ function addCatalogImageRepair(parent,record,variant,kind='error',afterVerified=
     }catch{status.textContent='更新状況を取得できませんでした。再確認します。';timer=setTimeout(check,30000);}
     syncControls();
   };
-  choose.onchange=()=>{
-    preview.replaceChildren();const file=choose.files?.[0];if(!file){syncControls();return;}
-    if(!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){choose.value='';status.textContent='JPEGまたはPNG、10MB以内の画像を選択してください。';syncControls();return;}
+  const showSelected=(file)=>{
+    preview.replaceChildren();if(!file){syncControls();return;}
+    if(!['image/jpeg','image/png'].includes(file.type)||file.size>10485760){aiFile=null;choose.value='';status.textContent='JPEGまたはPNG、10MB以内の画像を選択してください。';syncControls();return;}
     const img=node('img');img.alt='差し替え予定画像';img.style.cssText='display:block;max-width:100%;max-height:320px;object-fit:contain';
-    const url=URL.createObjectURL(file);img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>{URL.revokeObjectURL(url);choose.value='';preview.replaceChildren();status.textContent='画像を開けませんでした。';syncControls();};img.src=url;
-    preview.append(node('p','差し替え予定画像','muted'),img);syncControls();
+    const url=URL.createObjectURL(file);img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>{URL.revokeObjectURL(url);aiFile=null;choose.value='';preview.replaceChildren();status.textContent='画像を開けませんでした。';syncControls();};img.src=url;
+    preview.append(node('p',aiFile?'AI修正案（未承認・Amazon未反映）':'差し替え予定画像','muted'),img);syncControls();
   };
+  choose.onchange=()=>{aiFile=null;showSelected(choose.files?.[0]);};
+  const aiIdentity={account:record.account_code.toUpperCase(),sku:record.amazon_sku,asin:record.asin,target:'MAIN'};
+  const aiCall=async body=>{const {data,error}=await db.functions.invoke('oem-image-ai-repair',{body:{...aiIdentity,...body}});if(error)throw Error(await errorText(error,'AI修正案を取得できません。再生成せず保存済み修正案を確認してください。'));return data;};
+  const withAi=async work=>{if(!aiEligible||aiBusy||!ready||busy||done||!original)return;aiBusy=true;syncControls();try{await work();}catch(e){if(form.isConnected)aiState.textContent=e.message;}finally{aiBusy=false;syncControls();}};
+  const selectAi=data=>{
+    if(!form.isConnected)return;
+    if(data.sourceUrl!==original||data.mime!=='image/jpeg'||typeof data.base64!=='string'||data.base64.length>11000000)throw Error('元画像が変更されたか、修正案を確認できません。');
+    aiFile=new File([Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0))],'AI-MAIN.jpg',{type:'image/jpeg'});choose.value='';showSelected(aiFile);
+    aiState.textContent='AI修正案を表示しました。形・色・数量を確認し、問題なければ「画像を確認してAmazonに更新」を押してください。';
+  };
+  const showDrafts=data=>{aiDrafts.replaceChildren();const rows=data.drafts||[];if(!rows.length)aiDrafts.append(node('p','保存済みの修正案はありません。','muted'));
+    for(const d of rows){const label=node('p',new Date(d.created_at).toLocaleString('ja-JP')+' ／ '+({ready:'確認待ち',reserved:'生成中',unknown:'結果確認が必要',failed:'失敗'}[d.status]||d.status),'muted');aiDrafts.append(label);if(d.status==='ready'&&d.source_url===original){const open=node('button','この修正案を表示');open.type='button';open.onclick=()=>void withAi(async()=>selectAi(await aiCall({action:'get',id:d.id})));aiDrafts.append(open);}}
+  };
+  aiGenerate.onclick=()=>void withAi(async()=>{aiState.textContent='元画像をAIで修正中です。自動送信・自動再試行は行いません。';const data=await aiCall({action:'generate',id:crypto.randomUUID(),source:'MAIN',sourceUrl:original,notes:aiNotes.value,confirmed:true});selectAi(data);showDrafts(data);});
+  aiList.onclick=()=>void withAi(async()=>{aiState.textContent='保存済み修正案を確認中です。';const data=await aiCall({action:'list'});showDrafts(data);aiState.textContent='保存済み修正案を表示しました。';});
+  aiBox.append(node('h4','AI画像修正'),node('p','元画像の製品・数量・色を維持し、付属しない箱や文字を除いた案を作ります。月間画像生成予算を共有します。Amazonへは確認後にのみ送信されます。','muted'),aiNotes,aiGenerate,aiList,aiState,aiDrafts);
   retry.onclick=()=>void inspect();
   form.onsubmit=async event=>{
     event.preventDefault();if(send.disabled||busy||!ready)return;
-    const file=choose.files?.[0];if(!file)return;
+    const file=selectedFile();if(!file)return;
     busy=true;syncControls();status.textContent='画像を保存して更新を受け付けています。';
     const fd=new FormData();for(const [key,value] of Object.entries({...identity,action:'upload',original:original??''}))fd.append(key,value);fd.append('image',file);
     try{
@@ -1192,7 +1213,7 @@ function addCatalogImageRepair(parent,record,variant,kind='error',afterVerified=
       requestId=data.id;status.textContent='受付済みです。Amazonへ自動送信します。';await check();
     }catch(e){busy=false;status.textContent=e.message;syncControls();timer=setTimeout(check,15000);}
   };
-  form.append(title,oldImage,label,preview,send,retry,status);parent.append(form);queueMicrotask(check);
+  send.textContent='画像を確認してAmazonに更新';form.append(title,oldImage);if(aiEligible)form.append(aiBox);form.append(label,preview,send,retry,status);parent.append(form);queueMicrotask(check);
 }
 
 
