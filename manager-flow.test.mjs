@@ -317,3 +317,9 @@ test('all stores share bounded, actionable registration and catalog feedback',()
    }
  }
 });
+
+test('asynchronous repair status and keyword errors use bounded display messages',()=>{
+ assert.doesNotMatch(text,/(?:status|result)\.textContent\s*=\s*data\.response\b/);
+ assert.doesNotMatch(text,/finishKeywordPopup\(error\.message/);
+ assert.doesNotMatch(text,/(?:status|result)\.textContent\s*=\s*error\?\.message/);
+});
