@@ -203,7 +203,7 @@ function addListingImageResume(parent,j) {
 function errorLabel(j){
   const issues = activeMainImageIssues(j).map(issue =>
     [issue.amazon_sku, issue.message, (issue.codes || []).join(', ')].filter(Boolean).join(' / '));
-  return [...issues, j.last_error].filter(Boolean).join('、');
+  return issues.length?'メイン画像の修正が必要です。':j.last_error?shortRegistrationMessage(j.last_error):'';
 }
 function progressLabel(j){
   const p=j.checkpoint?.node_progress;
@@ -350,7 +350,7 @@ function jobView(j) {
     return {group:j.status,step:0,label:dispositionLabels[j.status],next:'理由と操作履歴を確認できます。',
       cta:'履歴を見る',target:'detailDisposition'};
   if (j.checkpoint?.node_disposition_reprepare && j.last_error)
-    return {group:'attention',step:0,label:'復活後の登録準備を確認',next:j.last_error,cta:'詳細を見る'};
+    return {group:'attention',step:0,label:'復活後の登録準備を確認',next:shortRegistrationMessage(j.last_error),cta:'詳細を見る'};
   const progress = registrationView(j);
   return imageLabel(j) && !savedCorrectionPending(j) && !variationBatchPending(j) && !(j.status==='draft' && j.checkpoint?.node_preflight_resume===true) ? {...progress, group:'attention', imageAction:true,
     cta:'画像修正内容を見る', target:'detailImage'} : progress;
@@ -360,7 +360,7 @@ function registrationView(j) {
   const view = (group, step, label, next = '', cta = '詳細を見る', target) => ({group,step,label,next,cta,target});
   if(cp.node_recovery?.result==='content_hold')return view('attention',4,'A+素材を確認','完成商品画像 '+(cp.node_recovery.productImages??'未確認')+'枚 ／ A+画像 '+(cp.node_recovery.aplusImages??'未確認')+'枚。完成画像フォルダを修正後、自動で再確認します。');
   const submitted = !!cp.node_confirmation || priceApproved(j);
-  const reason = cp.node_review_detail?.issues?.[0]?.reason;
+  const reason = cp.node_review_detail?.issues?.[0]?.reason ? shortRegistrationMessage(cp.node_review_detail.issues[0].reason,'管理者に確認してください。') : '';
   const aiBudget = cp.node_review_detail?.kind==='ai_budget_wait';
   const correctionPending = j.status==='draft' && !j.asin && !cp.listing_attempted && cp.node_preflight_resume===true;
   if (j.aplus_status === 'REJECTED')
@@ -381,6 +381,7 @@ function registrationView(j) {
     const safety = cp.node_safety_review || (cp.node_review_detail?.kind === 'safety' ? cp.node_review_detail : null);
     if(!safety && cp.node_review_detail?.kind==='source')
       return view('attention',0,'元データの再確認が必要','最新の外注・編集データを確認し、元データを再取得して再申請してください。','修正内容を見る','registrationReview');
+    if(!safety && productTypeChange(cp.node_review_detail))return view('attention',1,'商品分類の再確認が必要','商品分類を再チェックしてください。','修正内容を見る','registrationReview');
     return view('attention',1,aiBudget?'AI処理を要確認':cp.node_review_detail?.kind==='transient'?'自動準備を要確認':safety ? '危険物規制の確認が必要' : '必須項目の確認が必要',
       aiBudget||cp.node_review_detail?.kind==='transient'?(reason||'管理者に確認してから再申請してください。'):safety ? '危険物規制を選択して再申請してください。' : '不足項目を確認して再申請してください。',
       '修正内容を見る','registrationReview');
@@ -392,7 +393,7 @@ function registrationView(j) {
   if (j.status === 'draft' && !j.asin && !cp.listing_attempted) {
     const missingPreview=previewMissing(prep);
     if (missingPreview.length && !missingSpecs(prep) && !cp.node_preflight_resume && !cp.node_preparation_next_at)
-      return view('attention',1,'Amazon必須項目不足',missingPreview.map(i=>i.message).join(' ／ '),'詳細を見る');
+      return view('attention',1,'Amazon必須項目不足','不足項目を確認してください。','詳細を見る');
     if (cp.node_preflight_resume || cp.node_preparation_next_at) {
       if(cp.node_preparation_next_at && (aiBudget||cp.node_review_detail?.kind==='transient'))
         return view(submitted?'waiting':'preparing',1,aiBudget?'AI利用状況の再確認待ち':'自動準備の再試行待ち',reason==='Error'?'通信エラーのため再試行します。':reason||'原因を確認して自動で再試行します。');
@@ -427,10 +428,12 @@ function actionGuidance(j) {
     return 'セラーセントラルと商品マスターでSKU・JAN・ASINの対応を確認してください。';
   if (outcome === 'set_changed') return '商品マスターの構成SKUと構成数量を見直してください。';
   if (j.status === 'completed') return 'ASIN・FNSKU・商品マスター反映・A+審査結果を確認してください。';
-  if (cp.node_review_detail?.kind==='ai_budget_wait') return cp.node_review_detail.issues?.[0]?.reason || 'AI利用状況を管理者が確認してください。';
+  if (cp.node_review_detail?.kind==='ai_budget_wait') return 'AI利用状況を管理者が確認してください。';
   if (cp.node_review_detail?.kind==='research') return cp.preparation_result?.['入力項目定義']?.fields?.length?'下の不足項目を入力して再申請してください。':'リサーチシートの該当行で不足項目を修正してから再申請してください。';
   if (cp.node_review_detail?.kind==='quantity') return '実物と商品マスターを確認し、タイトルの数量をそろえて再申請してください。';
-  return j.last_error || '完成画像フォルダと商品マスターを確認し、解消しない場合はSKUを管理者に共有してください。';
+  if(productTypeChange(cp.node_review_detail))return '商品分類を再チェックしてください。';
+  if(cp.node_review_detail)return repairGuidance(j,cp.node_review_detail);
+  return j.last_error ? shortRegistrationMessage(j.last_error) : '商品情報を確認してください。';
 }
 
 function node(tag, value, className) {
@@ -1746,14 +1749,10 @@ function renderDisposition(parent,j) {
 
 function renderReview(parent,j,detail) {
   const guidance=actionGuidance(j);
-  if (guidance !== errorLabel(j)) parent.append(node('p',guidance,'muted'));
-  if (!detail) return;
+  if (!detail) {if(guidance!==errorLabel(j))parent.append(node('p',guidance,'muted'));addReviewDiagnostics(parent,j,detail);return;}
   if (j.checkpoint?.node_variation_review) {
     const group=j.checkpoint.node_variation;
-    parent.append(node('h3','バリエーション '+(group?.key??'')));
-    (group?.items??[]).forEach((item,i)=>parent.append(node('p',
-      (group.labels?.[i]??'')+' ／ '+item.ourSku+(detail.childSku===item.ourSku?' ／ 要確認':''))));
-    parent.append(node('p','子SKUを含むグループを再確認します。価格承認とAmazon事前検証が終わるまでは本登録しません。','muted'));
+    parent.append(node('p','バリエーション '+(group?.key??'')+'（'+(group?.items?.filter(i=>i.ourSku).length??0)+'種類）','muted'));
 
   }
   if(detail.code==='variation_quantity_conflict' && !detail.childReviews?.length){
@@ -1765,11 +1764,8 @@ function renderReview(parent,j,detail) {
     parent.append(node('p','仕入れ単位の構成数量 '+(detail.master ?? '未取得')+
       ' ／ タイトルの数量 '+(detail.titleCounts?.join('、') || '記載なし')));
   }
-  const shown = new Set();
-  for (const issue of detail.issues || []) {
-    const line=[reviewIssueLabel(issue.field,detail),issue.value!==undefined ? (issue.value || '未入力') : '',issue.reason?.replace(/https?:\/\/\S+/g,'')].filter(Boolean).join(' ／ ');
-    if (line && !shown.has(line)) { shown.add(line);parent.append(node('p',line)); }
-  }
+  for(const line of conciseReviewLines(detail))parent.append(node('p',line));
+  addReviewDiagnostics(parent,j,detail);
   const corrections={
     SKU:'Seller Centralの出品者SKUと、商品マスターのSKU（Amazon）を照合してください。',
     JAN:'商品ラベルのJANと、Amazon・商品マスターのJANを確認してください。',
@@ -2096,14 +2092,57 @@ function addMasterSync(parent,job) {
   parent.append(details);
 }
 
+function productTypeChange(detail) {
+  const changes=(detail?.issues||[]).map(i=>String(i.reason||'').match(/商品タイプが([A-Z][A-Z0-9_]*)から([A-Z][A-Z0-9_]*)に更新されました/)).filter(Boolean);
+  if(!changes.length || changes.length!==(detail?.issues||[]).length || new Set(changes.map(m=>m[2])).size!==1)return null;
+  const names={PLANT_SEED:'植物の種',ARTIFICIAL_PLANT:'人工植物',WALLET:'財布'};
+  return {from:names[changes[0][1]]||'現在の分類',to:names[changes[0][2]]||'Amazon推奨の分類'};
+}
+function shortRegistrationMessage(raw, fallback='登録情報を再確認してください。') {
+  const text=String(raw||'').replace(/https?:\/\/\S+/g,'').replace(/\s+/g,' ').trim();
+  if(!text)return fallback;
+  if(/商品タイプが[A-Z][A-Z0-9_]*から[A-Z][A-Z0-9_]*に更新/.test(text))return 'Amazonの商品分類を再確認してください。';
+  if(/外注・編集側の最新データ|元データ.*異なり/.test(text))return '元データの再取得が必要です。';
+  if(/ブランド.*承認|approvalrequest/i.test(raw))return 'Amazonのブランド承認が必要です。';
+  if(/危険物|hazmat/i.test(text))return '危険物規制を確認してください。';
+  if(/Amazon必須項目|必須属性|MISSING_ATTRIBUTE/i.test(text))return '必須項目を確認してください。';
+  if(/FBA手数料|原価|利益率/.test(text)&&text.length>65)return '原価・FBA手数料を確認してください。';
+  if(/通信エラー|HTTP 5\d\d|タイムアウト|timeout/i.test(text))return '通信エラーです。再確認してください。';
+  if(text.length<=65 && !/^[\w_ :.-]+$/.test(text))return text;
+  return fallback;
+}
+function conciseReviewLines(detail) {
+  const change=productTypeChange(detail);
+  if(change)return [change.from+' → '+change.to+'（Amazon推奨）'];
+  const lines=new Set();
+  for(const issue of detail?.issues||[]){
+    const name=reviewIssueLabel(issue.field,detail).replace(/^([A-Za-z0-9_-]+) ／ /,'');
+    const reason=shortRegistrationMessage(issue.reason,'内容を再確認してください。');
+    lines.add((name?name+'：':'')+reason);
+  }
+  const result=[...lines];
+  return result.length>3?[...result.slice(0,3),'ほか'+(result.length-3)+'項目（詳細で確認）']:result;
+}
+function addReviewDiagnostics(parent,j,detail) {
+  // Raw messages are available on demand only, never in the normal workflow.
+  if(!isAdmin)return;
+  const lines=(detail?.issues||[]).map(i=>[i.field,i.value,i.reason].filter(v=>v!=null&&v!=='').join('：'));
+  if(!lines.length&&j.last_error)lines.push(j.last_error);
+  if(!lines.length)return;
+  const box=node('details','','review-price-details');
+  box.append(node('summary','エラー詳細（管理用）'));
+  for(const line of new Set(lines))box.append(node('p',line));
+  parent.append(box);
+}
 function repairGuidance(job,review) {
-  if (review?.kind==='source') return '外注・編集シートの該当商品について、承認済みの文章・画像・参照先を確認してください。';
+  if (productTypeChange(review)) return '商品分類を自動で再確認します。';
+  if (review?.kind==='source') return '最新の商品情報を再取得してください。';
   if (review?.kind==='identity') return '相違項目を確認し、商品マスターとAmazonでSKU・ASIN・JANの対応を訂正してください。';
   if (review?.kind==='research' || /原価|FBA手数料|利益率/.test(job.last_error ?? ''))
     return 'リサーチシートの該当行で原価、FBA手数料、販売予定価格を確認・修正してください。';
-  if (/バリエーション|親子/.test(job.last_error ?? '')) return '商品マスターとSeller Centralの親子SKU・構成を確認してください。';
+  if (/親子|構成数量/.test(job.last_error ?? '')) return '親子SKU・構成数量を確認してください。';
   if (/ブランド/.test(job.last_error ?? '')) return '承認済みの正式ブランド名を商品情報とSeller Centralで照合し、必要ならブランド承認を得てください。';
-  if (review?.kind==='amazon') return '表示されたAmazonのエラーコードと属性を確認し、Seller Centralまたは登録元情報を修正してください。';
+  if (review?.kind==='amazon') return '最新のAmazon登録情報を再確認します。';
   if (review?.kind==='ai_budget_wait') return '管理者がAI利用状況を確認してから再申請してください。予算上限は維持されます。';
   if (review?.kind==='transient') return '接続状況を確認し、復旧後に対応内容を記録してください。';
   return '再チェックで具体的な不足項目を取得します。';
@@ -2177,14 +2216,14 @@ function addCompetitorLink(parent,j,item,sourcePromise,showMissing=false) {
   void sourcePromise.then(source=>{if(wrap.isConnected)show(source);});
 }
 const fieldLabels={subject_keyword:'検索用キーワード（Amazon追加項目）',generic_keyword:'検索キーワード',target_audience_keyword:'対象のお客様（検索キーワードとは別）',material_composition:'素材構成・混紡率',safety_warning:'安全上の注意事項',recommended_browse_nodes:'Amazon商品カテゴリ',care_instructions:'お手入れ・取り扱い方法',fabric_type:'素材・繊維の種類',weight_classification:'重量分類（生地の厚さ・重さ）',specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
-const reviewAttributeLabels={manufacturer_minimum_age:'メーカー推奨の最低年齢',manufacturer_maximum_age:'メーカー推奨の最高年齢',size:'サイズ',color:'カラー',pattern:'柄',pattern_name:'柄の名称',shape:'形状',style:'スタイル',department:'対象のお客様',age_range_description:'対象年齢層',target_gender:'対象性別',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリーの素材分類',stones:'石の種類・情報',item_length:'商品本体の長さ',item_dimensions:'商品本体の寸法',item_length_width:'商品本体の長さ・幅',closure:'留め具・開閉方式',inner:'内側の素材・仕様',outer:'外側の素材・仕様',is_heat_sensitive:'熱に弱い商品か',is_expiration_dated_product:'使用期限のある商品か',is_assembly_required:'組み立てが必要か',theme:'バリエーションテーマ',variantAttribute:'バリエーション属性',price:'販売価格',packageWeight:'梱包重量',packageDimensions:'梱包寸法',fba:'FBA設定',swatch:'色見本画像'};
+const reviewAttributeLabels={product_type:'商品分類',manufacturer_minimum_age:'メーカー推奨の最低年齢',manufacturer_maximum_age:'メーカー推奨の最高年齢',size:'サイズ',color:'カラー',pattern:'柄',pattern_name:'柄の名称',shape:'形状',style:'スタイル',department:'対象のお客様',age_range_description:'対象年齢層',target_gender:'対象性別',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリーの素材分類',stones:'石の種類・情報',item_length:'商品本体の長さ',item_dimensions:'商品本体の寸法',item_length_width:'商品本体の長さ・幅',closure:'留め具・開閉方式',inner:'内側の素材・仕様',outer:'外側の素材・仕様',is_heat_sensitive:'熱に弱い商品か',is_expiration_dated_product:'使用期限のある商品か',is_assembly_required:'組み立てが必要か',theme:'バリエーションテーマ',variantAttribute:'バリエーション属性',price:'販売価格',packageWeight:'梱包重量',packageDimensions:'梱包寸法',fba:'FBA設定',swatch:'色見本画像'};
 function reviewIssueLabel(raw,detail={}){
   const v=String(raw||'').trim();
   const m=/^([A-Za-z0-9_-]+)[：:]([a-zA-Z_][a-zA-Z_0-9]*)$/.exec(v);
   const key=m?m[2]:v;
   const matching=(m?detail.childReviews?.find(x=>x.childSku===m[1])?.fields:detail.fields)?.find(x=>x.key===key);
   const label=fieldLabels[key]||matching?.label||reviewAttributeLabels[key];
-  return label?(m?m[1]+' ／ ':'')+label+'（'+key+'）':v;
+  return label?(m?m[1]+' ／ ':'')+label:(m?m[1]+' ／ ':'')+(/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key)?'商品仕様':key.slice(0,50));
 }
 function specFieldLabel(d){
   const label=fieldLabels[d.key]||d.label||reviewAttributeLabels[d.key]||d.key;
@@ -2414,7 +2453,9 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
     else if(!r) section.append(node('p','必須項目の追加修正なし','muted'));
     else {
       section.append(node('p',r.fields?.length?'入力が必要：'+r.fields.length+'項目':'入力では解決できない確認事項',r.fields?.length?'variation-child-count':'error'));
-      if(r.issues?.length){const issues=node('ul','','variation-child-issues');for(const issue of r.issues){const field=r.fields?.find(d=>d.key===issue.field);issues.append(node('li',(field?specFieldLabel(field):issue.field)+'：'+issue.reason));}section.append(issues);}
+      const uncovered=(r.issues||[]).filter(i=>!r.fields?.some(f=>f.key===i.field||f.key.startsWith(i.field+'__')));
+      for(const line of conciseReviewLines({...r,issues:uncovered}))section.append(node('p',line,'muted'));
+      addReviewDiagnostics(section,{},r);
     }
     const savedLabels={length_cm:'長さ（cm）',width_cm:'幅（cm）',height_cm:'高さ（cm）',depth_cm:'奥行き（cm）',thickness_cm:'厚さ（cm）',size:'サイズ'};
     if(r?.safety){section.append(node('p','危険物規制は実物・素材・同梱品を確認して選択してください。','muted'));for(const evidence of r.safety.evidence||[])section.append(node('p',evidence.field+'：'+evidence.context));if(r.safety.documentsRequired)section.append(node('p','Amazon指定の安全書類の提出が必要です。','error'));}
@@ -2476,7 +2517,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
           input._syncSpecPicker=()=>{previousSync?.();picker.value=[...picker.options].some(o=>o.value===input.value)?input.value:'';};
           const row=node('span','','inline-reference-field');label.insertBefore(row,input);row.append(input,picker);
         }
-        if(r.errors?.[d.key])section.append(node('p',r.errors[d.key],'error'));
+        if(r.errors?.[d.key])section.append(node('p',shortRegistrationMessage(r.errors[d.key],'入力内容を確認してください。'),'error'));
         inputs.set(d.key,input);
       }
     }
@@ -2671,7 +2712,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
           specs.append(note);
         }
       }
-      if (reasons[d.key]) specs.append(node('p',reasons[d.key],'error'));
+      if (reasons[d.key]) specs.append(node('p',shortRegistrationMessage(reasons[d.key],'入力内容を確認してください。'),'error'));
       if (d.amazonUnit && d.amazonUnit !== 'centimeters')
         specs.append(node('p','Amazonの定義に合う単位へ自動換算します。','muted'));
       controls.set(d.key,input);
@@ -2685,32 +2726,27 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
   let externalNote;
   if (external) {
     if (review?.kind==='transient' && j.checkpoint?.node_preparation_next_at) {button.hidden=true;return;}
-    specs.append(node('p',j.last_error || '具体的な不足項目を再取得する必要があります。','error'));
-    for(const issue of review?.issues || []) {
-      const field=reviewIssueLabel(issue.field,review);
-      specs.append(node('p',[field,issue.reason].filter(Boolean).join('：')));
-    }
-    if(review?.issues?.some(i=>/必須|商品タイプ定義/.test(i.reason||''))){
-      const cp=j.checkpoint||{};
-      const type=review.productType||cp.product_type||cp.node_variation?.items?.find(x=>x.ourSku===j.our_sku)?.body?.productType;
-      specs.append(node('p','Amazon商品タイプ：'+(typeof type==='string'&&type.trim()?type:'未取得（再チェックで確認）'),'muted'));
-      specs.append(node('p','上記がAmazon検証で確認が必要となった項目です。商品マスター・リサーチ・仕入先の実際の仕様を確認してください。現在入力欄がない場合は、再申請で最新の定義を再取得します。仕様を推測して入力する必要はありません。','muted'));
-    }
-    specs.append(node('p',repairGuidance(j,review).replace('、確認OKの状態にしてから修正箇所を入力してください。','してください。').replace('、復旧後に対応内容を記録してください。','してください。')));
-    if(review?.kind==='source'){
-      specs.append(node('p','現在は元データの確認が必要です。以前の不足項目は最新情報で再判定します。','muted'));
+    if(productTypeChange(review)){
+      specs.append(node('p','下のボタンで商品分類を再チェックします。'));
+      button.textContent='商品分類を再チェック';
+    }else if(review?.kind==='source'){
+      specs.append(node('p','最新の商品情報を再取得します。'));
       button.textContent='元データを再取得して再申請';
-    } else if(missingSpecs(prep)||review?.issues?.some(i=>/必須|商品タイプ定義/.test(i.reason||''))){
-      specs.append(node('p','現在入力できる項目の定義がありません。最新の不足項目を取得してから入力してください。','muted'));
+    }else if(missingSpecs(prep)||review?.issues?.some(i=>/必須|商品タイプ定義/.test(i.reason||''))){
+      specs.append(node('p','入力欄を再取得します。'));
       button.textContent='不足項目を再取得して再申請';
-    } else button.textContent='元データを再取得して再申請';
+    }else{
+      specs.append(node('p',repairGuidance(j,review)));
+      button.textContent='元データを再取得して再申請';
+    }
+    specs.append(node('p','同じ状態に戻る場合は管理者に連絡してください。','muted'));
     externalNote={value:'最新情報での再判定を依頼（修正完了の申告ではありません）'};
     const seller=node('a','Seller Centralで対象SKUを確認');
     seller.href='https://sellercentral.amazon.co.jp/myinventory/inventory?searchTerm='+encodeURIComponent(j.amazon_sku || j.our_sku);
     seller.target='_blank';seller.rel='noopener noreferrer';
     const sourceIssue=/画像|文章|完成画像フォルダ|元データ|外注|リサーチ/.test(j.last_error || '') || /^(research|source|image)$/.test(review?.kind || '');
-    if (!sourceIssue) specs.append(seller);
-    else {
+    if (!sourceIssue && !productTypeChange(review)) specs.append(seller);
+    else if(sourceIssue) {
       const sourceLinks=node('div','外注スプシの参照先を取得中…');
       specs.append(sourceLinks);
       db.from('listing_jobs').select('source_data').eq('id',j.id).maybeSingle().then(({data,error})=>{
