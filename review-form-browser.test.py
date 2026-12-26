@@ -45,8 +45,17 @@ test="""
  check(attr.size==='フリーサイズ'&&attr.color==='イエロー','exact payload '+JSON.stringify(attr));
  check(calls.at(-1).args.external_resolution===null,'no external note for valid spec');
  formHost.remove();
+ const generic=document.createElement('section');document.body.append(generic);
+ const missingJob={...j,last_error:'バリエーション：manufacturer_minimum_age',checkpoint:{node_review_detail:{kind:'amazon',issues:[{field:'AK-GEN-TEST-01：manufacturer_minimum_age',reason:'Amazon必須項目を確認してください。'}]}}};
+ await addConfirmation(generic,missingJob,{});
+ check(generic.innerText.includes('AK-GEN-TEST-01 ／ メーカー推奨の最低年齢'),'concrete child attribute '+account_code);
+ check(generic.querySelector('button').textContent==='不足項目を再取得して再申請','explicit retry');
+ check(!generic.querySelector('input,select'),'no guessed spec');
+ await generic.querySelector('form').onsubmit(new Event('submit'));
+ check(calls.at(-1).args.external_resolution&&Object.keys(calls.at(-1).args.attributes).length===0,'no guessed data submitted');
+ generic.remove();
  }
- document.title='REVIEW_OK';document.body.textContent='Three stores: six actual DOM submissions, mocked RPC, passed';
+ document.title='REVIEW_OK';document.body.textContent='Three stores: nine actual DOM submissions, mocked RPC, passed';
  }catch(e){document.title='REVIEW_FAIL';document.body.textContent=e.stack;}})();
 """
 with tempfile.TemporaryDirectory() as tmp:
@@ -55,4 +64,4 @@ with tempfile.TemporaryDirectory() as tmp:
     result=subprocess.run([os.environ.get('CHROME','google-chrome'),'--headless','--no-sandbox','--disable-gpu','--dump-dom','--virtual-time-budget=3000',html.as_uri()],check=True,text=True,capture_output=True)
     if '<title>REVIEW_OK</title>' not in result.stdout:
         raise AssertionError(result.stdout[-4000:])
-    print('Three stores: six DOM submissions with mocked RPC passed')
+    print('Three stores: nine DOM submissions with mocked RPC passed')
