@@ -296,3 +296,24 @@ test('authorized legacy packaging, weight and selling quantity fields stay avail
  const fields=permitted({'基本必須属性不足':['item_package_dimensions','item_weight','size'],'梱包重量不足':true,'販売数量確認':true});
  assert.deepEqual(fields.map(d=>d.key).sort(),['item_weight_g','package_height_cm','package_length_cm','package_weight_g','package_width_cm','selling_quantity']);
 });
+
+test('all stores share bounded, actionable registration and catalog feedback',()=>{
+ const c=vm.createContext({Set,Map,console});
+ vm.runInContext(slice('function catalogImageVariant(', 'function imageVariantLabel(')+slice('function imageVariantLabel(', 'function clearCatalogImageFinding(').split('\n').slice(0,1).join('\n')+'\n'+slice('function productTypeChange(', 'function addReviewDiagnostics(')+slice('const fieldLabels=', 'function specFieldLabel('),c);
+ const run=(f,x)=>vm.runInContext(f+'('+JSON.stringify(x)+')',c);
+ for(const store of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
+   const raw='商品タイプがHOMEからSTORAGE_HOOKに更新されました。'+ '非常に長いAmazonの説明。'.repeat(30);
+   const review={issues:[{field:store+'-1：product_type',reason:raw},{field:store+'-2：product_type',reason:raw}]};
+   assert.deepEqual(Array.from(run('conciseReviewLines',review)),['家庭用品 → 収納フック（Amazon推奨）']);
+   const fields=['closure','inner','outer','manufacturer_minimum_age','manufacturer_maximum_age','stones'];
+   const missing={issues:fields.flatMap(field=>[1,2].map(n=>({field:store+'-'+n+'：'+field,reason:'Amazon必須項目を確認してください。'})))};
+   const lines=Array.from(run('conciseReviewLines',missing));
+   assert.equal(lines.length,6);
+   assert.ok(lines.every(l=>l.includes('2種類')&&l.length<80));
+   for(const code of ['300060','8541','100613','100581','100584','100587','100588','100591','100390','100339','18027','19056','18947','100899','18185','100473','50027','90244','18320','future_code']){
+      const msg=run('catalogFindingMessage',{category:'amazon',code,label:'長い技術メッセージ'.repeat(50)});
+      assert.ok(msg.length<=65,code);
+      assert.ok(!msg.includes('技術メッセージ'),code);
+   }
+ }
+});
