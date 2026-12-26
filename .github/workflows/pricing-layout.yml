@@ -22,8 +22,10 @@ jobs:
           import json
           s=Path("index.html").read_text()
           css=s.split('<style>')[1].split('</style>')[0]
-          js=s[s.index('function node('):s.index('function addProductTypeReview(')]
+          js=s[s.index('function node('):s.index('function storeBadge(')]+s[s.index('function addPrices('):s.index('function addProductTypeReview(')]
           script="""const applicationPrices=new Map();
+          const competitorSource=()=>null; // isolate price calculation from the live database
+          window.onerror=(message)=>{document.title="FAIL "+message;};
           """+js+"""
           const check=(ok,label)=>{if(!ok){document.title='FAIL '+label;throw Error(label)}};
           const fields=specDefinitions({'基本必須属性不足':['item_package_dimensions'],'梱包重量不足':true});
@@ -50,7 +52,7 @@ jobs:
           document.title='PRICING_OK';
           """;
           Path('/tmp/pricing-inline.js').write_text(script.replace('CSS_TEXT',json.dumps(css)))
-          html='<meta charset=utf-8><main></main><script src="file:///tmp/pricing-inline.js"></script>'
+          html='<meta charset=utf-8><title>pending</title><main></main><script>'+Path('/tmp/pricing-inline.js').read_text()+'</script>'
           Path('/tmp/pricing.html').write_text(html)
           PY
           node --check /tmp/pricing-inline.js
