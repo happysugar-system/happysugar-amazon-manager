@@ -11,7 +11,7 @@ const savedCorrections=new Map(),registrationRequests=new Map(),specReceipts=new
 const outcomes={},dispositionLabels={};
 function imageLabel(j){return j.imageError?'image error':''}
 function aplusLabel(){return ''} function actionGuidance(){return 'check'} function progressLabel(){return 'running'}
-`+slice('function savedCorrectionPending(', 'function approvalAvailable(')+slice('function approvalAvailable(', 'function actionGuidance(')+slice('function variationBatchPending(', 'const variationBatchJobs='), context);
+`+slice('function productTypeChange(', 'function conciseReviewLines(')+slice('function savedCorrectionPending(', 'function approvalAvailable(')+slice('function approvalAvailable(', 'function actionGuidance(')+slice('function variationBatchPending(', 'const variationBatchJobs='), context);
 const evalIn=s=>vm.runInContext(s,context);
 const job={id:'one',status:'draft',stage:'validation',updated_at:'2026-12-19T00:00:00Z',checkpoint:{node_manual_review:true,node_review_detail:{kind:'variation'},node_progress:{phase:'finished'},node_waiting_for_specs:true}};
 const asJob=j=>JSON.stringify(j);
