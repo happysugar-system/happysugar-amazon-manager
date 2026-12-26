@@ -2234,7 +2234,7 @@ function specInputExamples(d,title='',info={}) {
     included_components:['食器本体','食器・スタンド','食器2個・スタンド'],
     size:[]
   }[d.key]):undefined;
-  const values=[...new Set([known,d.value,...(d.competitorCandidates||[]),...(contextual??[...pet,...(common[d.key]||[])])].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()))];
+  const values=[...new Set([known,d.value,...(d.schemaCandidates||[]),...(d.competitorCandidates||[]),...(contextual??[...pet,...(common[d.key]||[])])].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()))];
   return values.filter(v=>v.length<=(d.maxLength??500)&&v.length>=(d.minLength??0)&&(!d.pattern||(()=>{try{return new RegExp(d.pattern).test(v)}catch{return false}})()));
 }
 // Preserve the original text control as the saved value. The primary select is
