@@ -1,0 +1,14 @@
+name: Staff improvement regression
+on:
+  push:
+    paths: ['sales-dashboard.html','index.html','sales-improvement-browser.test.py','.github/workflows/improvement-ci.yml','review-form-browser.test.py']
+permissions:
+  contents: read
+jobs:
+  improvement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 sales-improvement-browser.test.py
+      - run: python3 review-form-browser.test.py
