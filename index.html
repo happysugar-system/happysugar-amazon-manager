@@ -225,6 +225,9 @@ async function operationRpc(name,args){
    const close=operationPopup('変更内容を送信しています');
    try {
      const response=await db.rpc(name,args);
+     if(name==='save_oem_review' && response.error?.message==='許可された修正項目に値を入力してください。'){
+       response.error.message='入力可能な項目が最新データと一致しません。商品詳細を閉じて更新し、表示された修正項目を確認してください。';
+     }
      close(response.error ? response.error.message : '受付が完了しました。処理結果は商品詳細で確認できます。',!!response.error);
      return response;
    } catch(error){close('通信結果を確認できません。商品詳細で状態を確認してください。',true);throw error;}
@@ -376,6 +379,8 @@ function registrationView(j) {
       progress?.phase === 'finished' && cp.node_manual_review && !cp.node_preflight_resume &&
       !cp.node_preparation_next_at && (cp.node_safety_review || cp.node_review_detail || missingSpecs(prep))) {
     const safety = cp.node_safety_review || (cp.node_review_detail?.kind === 'safety' ? cp.node_review_detail : null);
+    if(!safety && cp.node_review_detail?.kind==='source')
+      return view('attention',0,'元データの再確認が必要','最新の外注・編集データを確認し、元データを再取得して再申請してください。','修正内容を見る','registrationReview');
     return view('attention',1,aiBudget?'AI処理を要確認':cp.node_review_detail?.kind==='transient'?'自動準備を要確認':safety ? '危険物規制の確認が必要' : '必須項目の確認が必要',
       aiBudget||cp.node_review_detail?.kind==='transient'?(reason||'管理者に確認してから再申請してください。'):safety ? '危険物規制を選択して再申請してください。' : '不足項目を確認して再申請してください。',
       '修正内容を見る','registrationReview');
@@ -2001,7 +2006,8 @@ function addPrices(parent,j,editable) {
 
 function specDefinitions(prep) {
   const missing = new Set(prep['基本必須属性不足'] || []);
-  const definitions = new Map((prep['入力項目定義']?.fields || []).map(d => [d.key,d]));
+  const declared=prep['入力項目定義']?.fields;
+  const definitions = new Map((Array.isArray(declared)?declared:[]).map(d => [d.key,d]));
   if (prep['販売数量確認'] === true)
     definitions.set('selling_quantity',{key:'selling_quantity',label:'販売数量',type:'integer',min:1,max:Number.MAX_SAFE_INTEGER});
   if (prep['梱包重量不足'] === true)
@@ -2014,20 +2020,9 @@ function specDefinitions(prep) {
   }
   if (missing.has('item_weight'))
     definitions.set('item_weight_g',{key:'item_weight_g',label:'商品重量（g・実測）',type:'number',min:.01});
-  // The server's explicit field list is authoritative; only the legacy RPC-supported fields above may be added.
-  if (Array.isArray(prep['入力項目定義']?.fields)) return [...definitions.values()];
-  const legacy = {size:'サイズ',color:'カラー',material:'素材',department:'部門',included_components:'付属品',
-    directions:'使用方法',specific_uses_for_product:'用途',gem_type:'宝石の種類',
-    jewelry_material_categorization:'ジュエリー素材区分',connector_type:'コネクターの種類'};
-  for (const [key,label] of Object.entries(legacy)) {
-    if (missing.has(key) && !definitions.has(key)) definitions.set(key,{key,label,type:'string'});
-  }
-  for (const [axis,label] of [['length','長さ'],['depth','奥行'],['width','幅'],['height','高さ'],['thickness','厚さ']]) {
-    const key=axis+'_cm';
-    if (!definitions.has(key) && [...missing].some(attr=>attr.startsWith('item_') && !attr.startsWith('item_package_') && attr.split('_').includes(axis))) {
-      definitions.set(key,{key,label:'商品'+label+'（cm・実測）',type:'number',min:.01});
-    }
-  }
+  // Match save_oem_review: only current explicit fields and its four legacy
+  // measurement/quantity exceptions are writable. The old missing-attribute
+  // list can survive a later source-data failure; it is not an allowlist.
   return [...definitions.values()];
 }
 
@@ -2102,6 +2097,7 @@ function addMasterSync(parent,job) {
 }
 
 function repairGuidance(job,review) {
+  if (review?.kind==='source') return '外注・編集シートの該当商品について、承認済みの文章・画像・参照先を確認してください。';
   if (review?.kind==='identity') return '相違項目を確認し、商品マスターとAmazonでSKU・ASIN・JANの対応を訂正してください。';
   if (review?.kind==='research' || /原価|FBA手数料|利益率/.test(job.last_error ?? ''))
     return 'リサーチシートの該当行で原価、FBA手数料、販売予定価格を確認・修正してください。';
@@ -2578,14 +2574,15 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
       '入力項目定義':{fields:childReview.detail.fields,errors:childReview.detail.errors}};
     button.textContent='修正して再申請';
   }
-  if (correction && (childReview || missingSpecs(prep))) {
+  const permittedFields=correction?(childReview?childReview.detail.fields.slice():specDefinitions(prep)):[];
+  if (permittedFields.length) {
     specs.append(node('h3','不足している必須項目'));
     const {data,error} = childReview ? {data:{specs:j.checkpoint.node_child_spec_confirmations?.[childReview.item.ourSku]?.jan===childReview.item.jan && j.checkpoint.node_child_spec_confirmations?.[childReview.item.ourSku]?.sku===childReview.item.sku?
       j.checkpoint.node_child_spec_confirmations[childReview.item.ourSku].specs:{}}} :
       await db.from('listing_spec_confirmations').select('specs').eq('job_id',j.id).maybeSingle();
     if (!form.isConnected) return;
     if (error) { result.textContent='保存済み仕様の取得に失敗しました。ページを更新してください。'+error.message; return; }
-    const fields = childReview ? childReview.detail.fields.slice() : specDefinitions(prep);
+    const fields = permittedFields;
     if (resolution) {
       const i=fields.findIndex(d=>d.key==='selling_quantity');
       if (i>=0) fields.splice(i,1);
@@ -2682,7 +2679,13 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
     specs.append(node('p',j.last_error || '具体的な不足項目を再取得する必要があります。','error'));
     for(const issue of review?.issues || []) specs.append(node('p',String(issue.reason || issue.field || '')));
     specs.append(node('p',repairGuidance(j,review).replace('、確認OKの状態にしてから修正箇所を入力してください。','してください。').replace('、復旧後に対応内容を記録してください。','してください。')));
-    button.textContent='元データを再取得して再申請';
+    if(review?.kind==='source'){
+      specs.append(node('p','現在は元データの確認が必要です。以前の不足項目は最新情報で再判定します。','muted'));
+      button.textContent='元データを再取得して再申請';
+    } else if(missingSpecs(prep)){
+      specs.append(node('p','現在入力できる項目の定義がありません。最新の不足項目を取得してから入力してください。','muted'));
+      button.textContent='不足項目を再取得して再申請';
+    } else button.textContent='元データを再取得して再申請';
     externalNote={value:'最新情報での再判定を依頼（修正完了の申告ではありません）'};
     const seller=node('a','Seller Centralで対象SKUを確認');
     seller.href='https://sellercentral.amazon.co.jp/myinventory/inventory?searchTerm='+encodeURIComponent(j.amazon_sku || j.our_sku);
@@ -2727,10 +2730,12 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
   form.onsubmit = async event => {
     event.preventDefault();
     if (submitting || button.disabled || activeSubmissions.has(j.id)) return;
-    for (const input of controls.values()) {
+    for (const [key,input] of controls) {
       if (!input.value.trim()) {
-        input.setCustomValidity('必須項目を入力してください。');
-        input.reportValidity();
+        const label=specFieldLabel(permittedFields.find(d=>d.key===key)||{key});
+        result.textContent=label+'を入力してください。';
+        if(!input.hidden){input.setCustomValidity(label+'を入力してください。');input.reportValidity();}
+        else input._syncSpecPicker?.();
         return;
       }
     }

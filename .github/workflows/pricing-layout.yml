@@ -1,7 +1,7 @@
 name: Pricing layout checks
 on:
   push:
-    paths: ['index.html', '.github/workflows/pricing-layout.yml']
+    paths: ['index.html', 'manager-flow.test.mjs', 'review-form-browser.test.py', '.github/workflows/pricing-layout.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +11,10 @@ jobs:
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v5
+      - name: Run registration regression tests
+        run: node --test manager-flow.test.mjs
+      - name: Check three-store review form submissions
+        run: python3 review-form-browser.test.py
       - name: Render production price component in desktop and mobile frames
         run: |
           python3 - <<'PY'

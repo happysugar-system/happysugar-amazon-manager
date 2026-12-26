@@ -274,3 +274,25 @@ test('catalog attribute waiting state polls automatically and supports one expli
  assert.match(text,/const selected=editors.filter\(e=>e.dirty\(\)\)/);
  assert.match(text,/JSON.stringify\(collect\(\)\)!==baseline/);
 });
+
+const reviewContext=vm.createContext({});
+vm.runInContext(slice('function specDefinitions(', 'function addProductTypeReview('),reviewContext);
+const permitted=prep=>JSON.parse(vm.runInContext('JSON.stringify(specDefinitions('+JSON.stringify(prep)+'))',reviewContext));
+test('all three accounts re-fetch legacy missing fields rather than sending prohibited corrections',()=>{
+ for(const account_code of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
+  const prep={'基本必須属性不足':['color','size','item_length_width_height']};
+  assert.deepEqual(permitted(prep),[]);
+  const j={id:'source-'+account_code,account_code,status:'draft',checkpoint:{preparation_result:prep,node_manual_review:true,node_progress:{phase:'finished'},node_review_detail:{kind:'source'}}};
+  assert.equal(evalIn('jobView('+asJob(j)+').label'),'元データの再確認が必要');
+  assert.equal(evalIn('jobView('+asJob(j)+').group'),'attention');
+ }
+});
+test('server-defined size and color are editable even without a legacy missing list',()=>{
+ const fields=[{key:'size',label:'サイズ',type:'string'},{key:'color',label:'カラー',type:'string'}];
+ assert.deepEqual(permitted({'入力項目定義':{fields}}),fields);
+ assert.deepEqual(permitted({'入力項目定義':{fields:[]},'基本必須属性不足':['size','color']}),[]);
+});
+test('authorized legacy packaging, weight and selling quantity fields stay available',()=>{
+ const fields=permitted({'基本必須属性不足':['item_package_dimensions','item_weight','size'],'梱包重量不足':true,'販売数量確認':true});
+ assert.deepEqual(fields.map(d=>d.key).sort(),['item_weight_g','package_height_cm','package_length_cm','package_weight_g','package_width_cm','selling_quantity']);
+});
