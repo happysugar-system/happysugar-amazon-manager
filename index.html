@@ -1767,7 +1767,7 @@ function renderReview(parent,j,detail) {
   }
   const shown = new Set();
   for (const issue of detail.issues || []) {
-    const line=[issue.field,issue.value!==undefined ? (issue.value || '未入力') : '',issue.reason?.replace(/https?:\/\/\S+/g,'')].filter(Boolean).join(' ／ ');
+    const line=[reviewIssueLabel(issue.field,detail),issue.value!==undefined ? (issue.value || '未入力') : '',issue.reason?.replace(/https?:\/\/\S+/g,'')].filter(Boolean).join(' ／ ');
     if (line && !shown.has(line)) { shown.add(line);parent.append(node('p',line)); }
   }
   const corrections={
@@ -2177,8 +2177,17 @@ function addCompetitorLink(parent,j,item,sourcePromise,showMissing=false) {
   void sourcePromise.then(source=>{if(wrap.isConnected)show(source);});
 }
 const fieldLabels={subject_keyword:'検索用キーワード（Amazon追加項目）',generic_keyword:'検索キーワード',target_audience_keyword:'対象のお客様（検索キーワードとは別）',material_composition:'素材構成・混紡率',safety_warning:'安全上の注意事項',recommended_browse_nodes:'Amazon商品カテゴリ',care_instructions:'お手入れ・取り扱い方法',fabric_type:'素材・繊維の種類',weight_classification:'重量分類（生地の厚さ・重さ）',specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
+const reviewAttributeLabels={manufacturer_minimum_age:'メーカー推奨の最低年齢',manufacturer_maximum_age:'メーカー推奨の最高年齢',size:'サイズ',color:'カラー',pattern:'柄',pattern_name:'柄の名称',shape:'形状',style:'スタイル',department:'対象のお客様',age_range_description:'対象年齢層',target_gender:'対象性別',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリーの素材分類',stones:'石の種類・情報',item_length:'商品本体の長さ',item_dimensions:'商品本体の寸法',item_length_width:'商品本体の長さ・幅',closure:'留め具・開閉方式',inner:'内側の素材・仕様',outer:'外側の素材・仕様',is_heat_sensitive:'熱に弱い商品か',is_expiration_dated_product:'使用期限のある商品か',is_assembly_required:'組み立てが必要か',theme:'バリエーションテーマ',variantAttribute:'バリエーション属性',price:'販売価格',packageWeight:'梱包重量',packageDimensions:'梱包寸法',fba:'FBA設定',swatch:'色見本画像'};
+function reviewIssueLabel(raw,detail={}){
+  const v=String(raw||'').trim();
+  const m=/^([A-Za-z0-9_-]+)[：:]([a-zA-Z_][a-zA-Z_0-9]*)$/.exec(v);
+  const key=m?m[2]:v;
+  const matching=(m?detail.childReviews?.find(x=>x.childSku===m[1])?.fields:detail.fields)?.find(x=>x.key===key);
+  const label=fieldLabels[key]||matching?.label||reviewAttributeLabels[key];
+  return label?(m?m[1]+' ／ ':'')+label+'（'+key+'）':v;
+}
 function specFieldLabel(d){
-  const label=fieldLabels[d.key]||d.label||d.key;
+  const label=fieldLabels[d.key]||d.label||reviewAttributeLabels[d.key]||d.key;
   // Display the declared input unit, never infer it from the variation name.
   const unit=d.inputUnit||d.displayUnit;
   if(!['number','integer'].includes(d.type)||typeof unit!=='string'||!unit.trim()||label.includes(unit))return label;
@@ -2677,12 +2686,21 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
   if (external) {
     if (review?.kind==='transient' && j.checkpoint?.node_preparation_next_at) {button.hidden=true;return;}
     specs.append(node('p',j.last_error || '具体的な不足項目を再取得する必要があります。','error'));
-    for(const issue of review?.issues || []) specs.append(node('p',String(issue.reason || issue.field || '')));
+    for(const issue of review?.issues || []) {
+      const field=reviewIssueLabel(issue.field,review);
+      specs.append(node('p',[field,issue.reason].filter(Boolean).join('：')));
+    }
+    if(review?.issues?.some(i=>/必須|商品タイプ定義/.test(i.reason||''))){
+      const cp=j.checkpoint||{};
+      const type=review.productType||cp.product_type||cp.node_variation?.items?.find(x=>x.ourSku===j.our_sku)?.body?.productType;
+      specs.append(node('p','Amazon商品タイプ：'+(typeof type==='string'&&type.trim()?type:'未取得（再チェックで確認）'),'muted'));
+      specs.append(node('p','上記がAmazon検証で確認が必要となった項目です。商品マスター・リサーチ・仕入先の実際の仕様を確認してください。現在入力欄がない場合は、再申請で最新の定義を再取得します。仕様を推測して入力する必要はありません。','muted'));
+    }
     specs.append(node('p',repairGuidance(j,review).replace('、確認OKの状態にしてから修正箇所を入力してください。','してください。').replace('、復旧後に対応内容を記録してください。','してください。')));
     if(review?.kind==='source'){
       specs.append(node('p','現在は元データの確認が必要です。以前の不足項目は最新情報で再判定します。','muted'));
       button.textContent='元データを再取得して再申請';
-    } else if(missingSpecs(prep)){
+    } else if(missingSpecs(prep)||review?.issues?.some(i=>/必須|商品タイプ定義/.test(i.reason||''))){
       specs.append(node('p','現在入力できる項目の定義がありません。最新の不足項目を取得してから入力してください。','muted'));
       button.textContent='不足項目を再取得して再申請';
     } else button.textContent='元データを再取得して再申請';
