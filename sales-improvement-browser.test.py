@@ -3,6 +3,7 @@ import os, subprocess, tempfile, re
 s=Path('sales-dashboard.html').read_text()
 def block(a,b):return s[s.index(a):s.index(b,s.index(a)+len(a))]
 src=block('const impDialog=', 'function impRenderCompetitors(')
+src+=block('function impRenderFields(', 'function impSavedRender(')
 src+=block('$("impAnalyze").onclick=', '$("impApply").onclick=')
 # Use actual supplier prepare callback; mock only its dependencies.
 prep=block('prep.onclick=async()=>{if(!active())return;if(impBusy)', ' copy.onclick=async()=>')
@@ -15,14 +16,14 @@ const impScope={account:"AKAAKA",sku:"S",asin:"B000000001"};
 function check(ok,msg){if(!ok)throw Error(msg)}
 const isAsin=x=>/^B[0-9A-Z]{9}$/.test(x),esc=x=>String(x),validNumber=x=>Number.isFinite(x);
 const supplierOptional=async()=>({}),supplierAiText=()=>"資料",renew=async()=>{},confirm=()=>true;
-const impRenderCompetitors=()=>{},impRenderFields=(live,proposal)=>{impLive=live;window.proposal=proposal};
+const impRenderCompetitors=()=>{};
 const live={title:["現行文"],bullets:["現行箇条書き"],description:["説明"],keywords:["キーワード"]};
 window.fetch=async(url,o)=>{
  const payload=JSON.parse(o.body);calls.push(payload);
  if(mode==="reject")return {ok:false,status:409,json:async()=>({error:"出品中のSKU・ASINを照合できません"})};
  if(mode==="budget")return {ok:false,status:429,json:async()=>({})};
  if(mode==="delayed")await new Promise(r=>release=r);
- return {ok:true,status:200,json:async()=>({live,summary:"改善案",priority:"優先",proposal:{title:["改善文"]},cached:true})};
+ return {ok:true,status:200,json:async()=>({live:mode==='analysisOnly'?{...live,analysisOnly:true}:live,summary:"改善案",priority:"優先",proposal:{title:["改善文"]},cached:true})};
 };
 const active=()=>true,prep=$("prep"),out=$("out"),status=$("supplierStatus"),prompt=$("prompt"),share=$("share"),scope=impScope,st={};
 let files=[];
@@ -46,8 +47,10 @@ test='''
  mode="delayed";const count=calls.length;const task=$("impAnalyze").onclick();
  await Promise.resolve();await Promise.resolve();check($("impAnalyze").disabled&&$("impAnalyze").textContent.includes("処理中"),"busy state");
  await $("impAnalyze").onclick();check(calls.length===count+1,"double click guard");release();await task;
- check($("impAnalyzeStatus").textContent.includes("保存済み")&&window.proposal.title[0]==="改善文","success rendered");
+ check($("impAnalyzeStatus").textContent.includes("保存済み")&&$("impFields").querySelector("textarea").value==="改善文","success rendered");
  check(!$("impAnalyze").disabled,"unlocked after success");
+ mode="analysisOnly";await $("impAnalyze").onclick();check($("impApply").hidden&&$("impAnalyzeStatus").textContent.includes("反映はできません"),"analysis only cannot apply");
+ mode="success";await $("impAnalyze").onclick();check(!$("impApply").hidden,"normal apply retained");
  check(calls.every(x=>x.action==="analyze"),"no Amazon mutation");
  document.title="IMPROVEMENT_OK";
  }catch(e){document.title="FAIL";document.body.textContent=e.stack}})();
