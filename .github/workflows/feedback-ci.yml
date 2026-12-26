@@ -1,0 +1,25 @@
+name: Team Feedback Tests
+on:
+  push:
+    paths:
+      - 'feedback.html'
+      - 'feedback.mjs'
+      - 'feedback-browser.test.py'
+      - '.github/workflows/feedback-ci.yml'
+  pull_request:
+    paths:
+      - 'feedback.html'
+      - 'feedback.mjs'
+      - 'feedback-browser.test.py'
+      - '.github/workflows/feedback-ci.yml'
+permissions:
+  contents: read
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check feedback.mjs
+      - run: pip install playwright==1.57.0
+      - run: python feedback-browser.test.py
