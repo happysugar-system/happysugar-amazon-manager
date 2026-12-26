@@ -67,6 +67,25 @@ test="""
  check(conciseReviewLines(review).length===1,'duplicate grouped');
  host.remove();
  }
+ // No-input cases do not claim to have been repaired.
+ for(const account_code of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
+  const kinds=['closure','inner','outer','manufacturer_minimum_age','manufacturer_maximum_age','stones'];
+  const review={kind:'amazon',code:'variation_preview_rejected',issues:kinds.flatMap(field=>['A','B'].map(child=>({field:child+'：'+field,reason:'Amazon必須項目を確認してください。'})))};
+  const job={id:account_code,account_code,our_sku:'A',updated_at:'2026-12-26',checkpoint:{node_variation_review:true,node_review_detail:review}};
+  const host=document.createElement('section');document.body.append(host);
+  isAdmin=false;renderReview(host,job,review);await addConfirmation(host,job,{});
+  check(host.innerText.includes('留め具・開閉方式')&&host.innerText.includes('2種類'),'concise child count');
+  check(!host.innerText.includes('manufacturer_minimum_age')&&!host.innerText.includes('stones'),'no technical identifiers');
+  check(host.querySelector('summary').textContent.includes('ほか3項目'),'all omitted items accessible');
+  check(host.querySelector('button').textContent==='不足項目を再チェック','recheck not false repair');
+  host.replaceChildren();
+  const theme={kind:'variation',code:'variation_theme_review',issues:[{field:'バリエーションテーマ',reason:'Amazonのバリエーション名を確認してください。'}]};
+  await addConfirmation(host,{...job,checkpoint:{node_variation_review:true,node_review_detail:theme}},{});
+  check(host.querySelector('button').textContent==='元データ修正後に再チェック','theme requires source correction');
+  check(host.innerText.includes('商品マスター'),'theme source guidance');
+  check(host.querySelectorAll('input,select').length===0,'no invented controls');
+  host.remove();
+ }
  // Amazon's nested anyOf examples remain optional; explicit custom text is preserved.
  const walletField={key:'outer__material__value',type:'string',label:'外側の素材・仕様（表地）',schemaCandidates:['フェイクレザー','ポリウレタン'],maxLength:500};
  const walletLabel=node('label','外側の素材・仕様'),walletInput=node('input');walletInput.type='text';walletInput.required=true;walletLabel.append(walletInput);document.body.append(walletLabel);
