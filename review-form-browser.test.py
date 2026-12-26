@@ -2,11 +2,12 @@ from pathlib import Path
 import os, subprocess, tempfile
 s=Path('index.html').read_text()
 def block(a,b): return s[s.index(a):s.index(b,s.index(a)+len(a))]
-src='\n'.join(block(a,b) for a,b in [('function node(', 'function storeBadge('),('function specDefinitions(', 'function addProductTypeReview('),('function repairGuidance(', 'function addSafetyReview('),('const fieldLabels=', 'function numericSpecCandidates('),('async function addConfirmation(', 'function visibleDelivery(')])
+src='\n'.join(block(a,b) for a,b in [('function node(', 'function storeBadge('),('function specDefinitions(', 'function addProductTypeReview('),('function productTypeChange(', 'function addSafetyReview('),('function renderReview(', 'function addIdentityCorrection('),('const fieldLabels=', 'function numericSpecCandidates('),('async function addConfirmation(', 'function visibleDelivery(')])
 stub="""
 const calls=[],activeSubmissions=new Set(),specQueued=new Map();
 let activeUserId='staff',activeTab='',reviewGroup='',catalogMode=false,isAdmin=true;
 const jobView=()=>({group:'attention'}), variationSpecReview=()=>null;
+const actionGuidance=()=>'', errorLabel=()=>'';
 const missingSpecs=p=>!!p['基本必須属性不足']?.length;
 const addPrices=()=>new Map(), competitorSource=async()=>({fields:{}}),markCorrectionSaved=()=>{},render=()=>{},saveView=()=>{},refresh=async()=>{};
 const $=()=>({open:false});
@@ -45,6 +46,26 @@ test="""
  check(attr.size==='フリーサイズ'&&attr.color==='イエロー','exact payload '+JSON.stringify(attr));
  check(calls.at(-1).args.external_resolution===null,'no external note for valid spec');
  formHost.remove();
+ }
+ // The same Amazon feedback on two children is one concise instruction,
+ // with original details available only to administrators on demand.
+ for(const account_code of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
+ const raw='商品に最も適した商品タイプを用意することで、出品者と購入者の体験がともに向上します。そのため、商品タイプがPLANT_SEEDからARTIFICIAL_PLANTに更新されました。選択した元の商品タイプが正しいと思われる場合は、タイトル、商品説明、商品仕様などのSKU属性をPLANT_SEEDにより一致するように変更することもできます。';
+ const review={kind:'amazon',code:'variation_preview_rejected',issues:['child1','child2'].map(sku=>({field:sku+'：product_type',reason:raw}))};
+ const j={id:'type-'+account_code,our_sku:'child1',account_code,updated_at:'2026-12-26',last_error:raw+raw,checkpoint:{node_variation_review:true,node_variation:{key:'group',items:[{ourSku:'child1'},{ourSku:'child2'}]},node_review_detail:review}};
+ const host=document.createElement('section');document.body.append(host);
+ isAdmin=false;renderReview(host,j,review);await addConfirmation(host,j,{});
+ check(host.innerText.includes('植物の種 → 人工植物'),'human type names');
+ check(!host.innerText.includes('PLANT_SEED')&&!host.innerText.includes('出品者と購入者'),'no raw text');
+ check(host.querySelector('button').textContent==='商品分類を再チェック','action');
+ check(host.querySelectorAll('input,select').length===0,'never fabricate input');
+ await host.querySelector('form').onsubmit(new Event('submit'));
+ check(calls.at(-1).name==='save_oem_review'&&Object.keys(calls.at(-1).args.attributes).length===0,'safe recheck');
+ host.replaceChildren();isAdmin=true;renderReview(host,j,review);
+ check(host.querySelector('details')&&!host.querySelector('details').open,'admin raw collapsed');
+ check(!host.innerText.includes('PLANT_SEED'),'closed details not visible');
+ check(conciseReviewLines(review).length===1,'duplicate grouped');
+ host.remove();
  }
  // Amazon's nested anyOf examples remain optional; explicit custom text is preserved.
  const walletField={key:'outer__material__value',type:'string',label:'外側の素材・仕様（表地）',schemaCandidates:['フェイクレザー','ポリウレタン'],maxLength:500};
