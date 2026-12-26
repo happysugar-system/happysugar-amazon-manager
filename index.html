@@ -228,7 +228,7 @@ async function operationRpc(name,args){
      if(name==='save_oem_review' && response.error?.message==='許可された修正項目に値を入力してください。'){
        response.error.message='入力可能な項目が最新データと一致しません。商品詳細を閉じて更新し、表示された修正項目を確認してください。';
      }
-     close(response.error ? response.error.message : '受付が完了しました。処理結果は商品詳細で確認できます。',!!response.error);
+     close(response.error ? shortRegistrationMessage(response.error.message,'操作できませんでした。管理者に確認してください。') : '受付が完了しました。処理結果は商品詳細で確認できます。',!!response.error);
      return response;
    } catch(error){close('通信結果を確認できません。商品詳細で状態を確認してください。',true);throw error;}
  })();
@@ -1308,7 +1308,9 @@ function addCatalogVariationGroupRepair(parent,record){
    for(const result of data.results??[]){
     if(result.valid)continue;
     const m=plan.members.find(x=>x.sku===result.sku);
-    fixes.append(node('p',result.sku+'：'+(result.issues??[]).map(x=>x.message).join(' ／ '),'muted'));
+    const issues=(result.issues??[]).map(x=>({field:(x.attributes??[]).join('、'),reason:x.message}));
+    fixes.append(node('p',result.sku+'：'+conciseReviewLines({issues}).join(' ／ '),'muted'));
+    addReviewDiagnostics(fixes,{}, {issues});
     if(m?.level==='CHILD'&&m.titleOriginal?.length===1&&(result.issues??[]).some(x=>x.attributes?.includes('item_name'))){
      const label=node('label','この子SKUのタイトルを修正'),input=node('textarea');input.rows=3;input.maxLength=m.titleMax||200;
      let suggested=titles[m.sku]??m.titleOriginal[0].value;
@@ -2053,7 +2055,7 @@ function addProductTypeReview(parent,job,review) {
     save.disabled=sending || select.disabled || !select.value;
     const item=review.candidates?.find(row=>row.code===select.value) || review.candidates?.find(row=>row.preferred);
     explanation.textContent=changed?'競合ASINを変更した場合は候補を再検索してください。':
-      item ? item.label+' ／ '+item.reason : '有効な日本の競合ASINに変更して再検索できます。';
+      item ? item.label+' ／ '+shortRegistrationMessage(item.reason,'商品に合う分類を確認してください。') : '有効な日本の競合ASINに変更して再検索できます。';
   }
   async function submit(action) {
     if (sending || !asin.reportValidity() || (action==='confirm' && !form.reportValidity())) return;
@@ -2104,7 +2106,9 @@ function shortRegistrationMessage(raw, fallback='登録情報を再確認して�
   if(/商品タイプが[A-Z][A-Z0-9_]*から[A-Z][A-Z0-9_]*に更新/.test(text))return 'Amazonの商品分類を再確認してください。';
   if(/外注・編集側の最新データ|元データ.*異なり/.test(text))return '元データの再取得が必要です。';
   if(/ブランド.*承認|approvalrequest/i.test(raw))return 'Amazonのブランド承認が必要です。';
+  if(/危険物.*書類|hazmat.*document/i.test(text))return '危険物関連書類を提出してください。';
   if(/危険物|hazmat/i.test(text))return '危険物規制を確認してください。';
+  if(/禁止フレーズ/.test(text))return '商品タイトルの禁止表現を修正してください。';
   if(/Amazon必須項目|必須属性|MISSING_ATTRIBUTE/i.test(text))return '必須項目を確認してください。';
   if(/FBA手数料|原価|利益率/.test(text)&&text.length>65)return '原価・FBA手数料を確認してください。';
   if(/通信エラー|HTTP 5\d\d|タイムアウト|timeout/i.test(text))return '通信エラーです。再確認してください。';
@@ -2556,7 +2560,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
       activeTab='waiting';reviewGroup='all';catalogMode=false;if($('detail').open)$('detail').close();render();saveView();
       result.textContent='修正を保存しました。バックグラウンドで再検証します。';
       // Durable Supabase queue picks up the saved confirmation; no browser-side invocation is required.
-    }catch(err){failure=saved?'保存済みです。処理中の一覧で結果をご確認ください。':err.message||'保存できませんでした。';}
+    }catch(err){failure=saved?'保存済みです。処理中の一覧で結果をご確認ください。':shortRegistrationMessage(err.message,'保存できませんでした。');}
     finally{
       activeSubmissions.delete(j.id);variationBatchJobs.delete(j.id);busy=false;button.disabled=false;
       if(actor===activeUserId){
@@ -2826,7 +2830,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
       } else response = await operationRpc('confirm_oem_listing',payload);
       const {error} = response;
       if (error) {
-        result.textContent = error.message;
+        result.textContent = shortRegistrationMessage(error.message,'操作できませんでした。管理者に確認してください。');
         if (error.code === '40001') {
           delete form.dataset.dirty;
           await refresh();
