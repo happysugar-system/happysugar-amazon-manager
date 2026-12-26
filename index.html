@@ -952,7 +952,7 @@ async function loadRetirement() {
     const inventory=details.inventory;
     if (inventory) article.append(node('p','FBA販売可能 '+inventory.fulfillable+' ／ 入荷中 '+inventory.inbound+
       ' ／ 予約 '+inventory.reserved+' ／ 販売不可 '+inventory.unfulfillable+' ／ 調査中 '+inventory.researching+' ／ 自己発送 '+inventory.fbm));
-    if (details.error || details.master_error) article.append(node('p',details.error || details.master_error,'error'));
+    if (details.error || details.master_error) article.append(node('p',shortRegistrationMessage(details.error || details.master_error,'終売処理の状態を確認してください。'),'error'));
     if (isAdmin && row.asin && ['standalone','child'].includes(row.parentage)) {
       if (row.retirement_status==='normal' && !row.master_retirement_hold) {
         const label=node('label','一括終売の対象');
@@ -1191,9 +1191,9 @@ function addCatalogImageRepair(parent,record,variant,kind='error',afterVerified=
       if(requestId)q=q.eq('id',requestId);else q=q.order('requested_at',{ascending:false}).limit(1);
       const {data,error}=await q.maybeSingle();if(error)throw error;if(!form.isConnected)return;
       if(data&&['queued','sending','submitted'].includes(data.status)){
-        busy=true;requestId=data.id;status.textContent=data.response||'受付済みです。Amazonへ自動送信します。';timer=setTimeout(check,15000);
+        busy=true;requestId=data.id;status.textContent=shortRegistrationMessage(data.response,'受付済みです。Amazonへ自動送信します。');timer=setTimeout(check,15000);
       }else if(data?.status==='verified'&&requestId){busy=false;done=true;status.textContent=data.target_findings?.length&&!data.resolved_findings?.length?'Amazonで画像更新を確認しました。未解消の不備は要確認に残ります。':'Amazonで画像の更新と該当不備の解消を確認しました。';if(data.target_findings?.length){removeCatalogExactFindings(record,data.resolved_findings??[]);}else removeVerifiedImageFinding(record,variant);afterVerified?.();}
-      else if(data?.status==='failed'){busy=false;requestId=null;status.textContent=data.response||'更新できませんでした。';retry.hidden=false;}
+      else if(data?.status==='failed'){busy=false;requestId=null;status.textContent=shortRegistrationMessage(data.response,'更新できませんでした。');retry.hidden=false;}
       else {busy=false;if(!ready)void inspect();}
     }catch{status.textContent='更新状況を取得できませんでした。再確認します。';timer=setTimeout(check,30000);}
     syncControls();
@@ -1268,9 +1268,9 @@ function addCatalogAplusRepair(parent,record){
  const draw=()=>{inputs.replaceChildren();files=[];for(let i=1;i<=6;i++){const label=node('label','A+画像 '+i+(saved[i]?'（保存済み）':'')),file=node('input'),view=node('div');file.type='file';file.accept='image/jpeg,image/png';label.append(file);file.onchange=()=>{view.replaceChildren();const img=file.files?.[0];if(img&&(!['image/jpeg','image/png'].includes(img.type)||img.size>5242880)){file.value='';status.textContent='JPEG/PNG、5MB以内の画像を選択してください。';}else if(img){const preview=node('img');preview.alt='A+画像 '+i;preview.style.cssText='max-width:100%;max-height:200px;object-fit:contain;display:block';const url=URL.createObjectURL(img);preview.onload=()=>URL.revokeObjectURL(url);preview.onerror=()=>URL.revokeObjectURL(url);preview.src=url;view.append(preview);}sync();};files.push(file);inputs.append(label,view);}sync();};
  const check=async()=>{clearTimeout(timer);if(!box.isConnected)return;try{
  let q=db.from('oem_catalog_aplus_repairs').select('id,status,response,assets').eq('account_code',ident.store).eq('asin',ident.asin);if(id)q=q.eq('id',id);else q=q.order('requested_at',{ascending:false}).limit(1);const {data,error}=await q.maybeSingle();if(error)throw error;
- if(data&&['queued','creating','linking','submitting','review'].includes(data.status)){id=data.id;busy=true;form.hidden=true;open.hidden=true;status.textContent=data.response||'AmazonでA+を処理しています。';timer=setTimeout(check,30000);return;}
- if(data?.status==='verified'&&id){status.textContent=data.response;form.hidden=true;open.hidden=true;removeCatalogExactFindings(record,record.findings.filter(f=>f.category==='aplus'));return;}
- if(data?.status==='failed'){status.textContent=data.response||'A+処理に失敗しました。';id=null;}
+ if(data&&['queued','creating','linking','submitting','review'].includes(data.status)){id=data.id;busy=true;form.hidden=true;open.hidden=true;status.textContent=shortRegistrationMessage(data.response,'AmazonでA+を処理しています。');timer=setTimeout(check,30000);return;}
+ if(data?.status==='verified'&&id){status.textContent=shortRegistrationMessage(data.response,'Amazonへの反映を確認しました。');form.hidden=true;open.hidden=true;removeCatalogExactFindings(record,record.findings.filter(f=>f.category==='aplus'));return;}
+ if(data?.status==='failed'){status.textContent=shortRegistrationMessage(data.response,'A+処理に失敗しました。');id=null;}
  if(data?.status==='draft'){id=data.id;saved=data.assets??{};}
  busy=false;open.hidden=false;open.disabled=false;sync();
  }catch{status.textContent='A+の更新状態を取得できませんでした。再確認します。';timer=setTimeout(check,30000);}};
@@ -1294,9 +1294,9 @@ function addCatalogVariationGroupRepair(parent,record){
  for(const m of plan.members){const value=chosen?.values.find(v=>v.sku===m.sku)?.value;summary.append(node('p',(m.level==='PARENT'?'親：':'子：')+m.sku+' ／ '+m.asin+' ／ '+(m.original.map(v=>v.name).join('、')||'未入力')+(value?' ／ '+value:''),'muted'));}sync();};
  const check=async()=>{clearTimeout(timer);if(!box.isConnected||!plan)return;try{
  let q=db.from('oem_catalog_variation_repairs').select('id,status,response,plan').eq('account_code',record.account_code).eq('parent_sku',plan.parentSku);if(id)q=q.eq('id',id);else q=q.order('requested_at',{ascending:false}).limit(1);const {data,error}=await q.maybeSingle();if(error)throw error;
- if(data&&['queued','sending','submitted','verifying'].includes(data.status)){id=data.id;busy=true;status.textContent=data.response||'Amazonへの一括更新を処理しています。';timer=setTimeout(check,30000);sync();return;}
- if(data?.status==='verified'&&id){busy=true;status.textContent=data.response;for(const m of data.plan.members??[])removeCatalogExactFindings({account_code:record.account_code,amazon_sku:m.sku,asin:m.asin},m.findings??[]);sync();return;}
- if(data?.status==='failed'&&id){status.textContent=data.response||'一括更新できませんでした。';id=null;form.hidden=true;open.hidden=false;open.disabled=false;busy=false;sync();return;}
+ if(data&&['queued','sending','submitted','verifying'].includes(data.status)){id=data.id;busy=true;status.textContent=shortRegistrationMessage(data.response,'Amazonへの一括更新を処理しています。');timer=setTimeout(check,30000);sync();return;}
+ if(data?.status==='verified'&&id){busy=true;status.textContent=shortRegistrationMessage(data.response,'Amazonへの反映を確認しました。');for(const m of data.plan.members??[])removeCatalogExactFindings({account_code:record.account_code,amazon_sku:m.sku,asin:m.asin},m.findings??[]);sync();return;}
+ if(data?.status==='failed'&&id){status.textContent=shortRegistrationMessage(data.response,'一括更新できませんでした。');id=null;form.hidden=true;open.hidden=false;open.disabled=false;busy=false;sync();return;}
  busy=false;sync();
  }catch{status.textContent='一括更新状況を再確認しています。';timer=setTimeout(check,30000);}};
  open.onclick=async()=>{open.disabled=true;status.textContent='親SKU・全子SKU・有効なテーマをAmazonから取得しています。';try{const data=await call({action:'inspect'});plan=data.plan;candidates=data.candidates;select.replaceChildren(new Option('テーマを選択',''));for(const c of candidates)select.append(new Option(c.theme,c.theme));if(candidates.length===1)select.value=candidates[0].theme;form.hidden=false;open.hidden=true;render();status.textContent=candidates.length?'現在の子商品の違いを維持できるテーマだけを表示しています。全SKUのAmazon更新前チェック後に送信します。':'現在の子商品の仕様を維持したまま変更できるテーマがありません。先に各商品の実際の属性を修正してください。';await check();}catch(e){status.textContent=shortRegistrationMessage(e.message,'操作できませんでした。管理者に確認してください。');open.disabled=false;}};
@@ -1386,10 +1386,10 @@ function addCatalogAttributeRepair(parent,record,attribute,findings,onChange=()=
       let q=db.from('oem_catalog_attribute_repairs').select('id,status,response,findings').eq('account_code',identity.store).eq('amazon_sku',identity.sku).eq('asin',identity.asin).eq('attribute_name',attribute);
       if(id)q=q.eq('id',id);else q=q.order('requested_at',{ascending:false}).limit(1);
       const {data,error}=await q.maybeSingle();if(error)throw error;
-      if(data&&catalogPendingAttribute(data.status)){id=data.id;setBusy(true);status.textContent=data.response||'Amazonへの自動更新を待っています。';timer=setTimeout(check,15000);return;}
-      if(data?.status==='verified'&&id){done=true;setBusy(false);status.textContent=data.response;const row=catalogRows.find(r=>r.account_code===record.account_code&&r.amazon_sku===record.amazon_sku&&r.asin===record.asin);
+      if(data&&catalogPendingAttribute(data.status)){id=data.id;setBusy(true);status.textContent=shortRegistrationMessage(data.response,'Amazonへの自動更新を待っています。');timer=setTimeout(check,15000);return;}
+      if(data?.status==='verified'&&id){done=true;setBusy(false);status.textContent=shortRegistrationMessage(data.response,'Amazonへの反映を確認しました。');const row=catalogRows.find(r=>r.account_code===record.account_code&&r.amazon_sku===record.amazon_sku&&r.asin===record.asin);
         if(row){const remaining=row.findings.filter(f=>!data.findings?.some(old=>JSON.stringify([old.code,old.category,old.label])===JSON.stringify([f.code,f.category,f.label])));catalogRows=catalogRows.map(r=>r===row?{...r,findings:remaining}:r).filter(r=>r.findings.length);renderPreservingScroll();}return;}
-      if(data?.status==='failed')status.textContent=data.response||'更新できませんでした。';
+      if(data?.status==='failed')status.textContent=shortRegistrationMessage(data.response,'更新できませんでした。');
       id=null;setBusy(false);open.disabled=false;
       if(!schema)await inspect();
     }catch{status.textContent='更新状態の取得に失敗しました。再確認します。';timer=setTimeout(check,30000);}
@@ -1537,7 +1537,7 @@ function renderCatalogDetail(parent,record) {
           result.textContent='Amazonで検索キーワードの更新を確認しました。';removeVerifiedFinding();
         }else if(data?.status==='failed'){
           busy=false;input.readOnly=false;
-          result.textContent=data.response || '更新できませんでした。再確認してください。';
+          result.textContent=shortRegistrationMessage(data.response,'更新できませんでした。再確認してください。');
         }
       }catch{result.textContent='更新状況を取得できませんでした。再確認中です。';timer=setTimeout(()=>refresh(id),30000);}
       validate();
@@ -1625,7 +1625,7 @@ function renderCatalogDetail(parent,record) {
         const {error}=await db.rpc('request_oem_keyword_draft',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
         if(error)throw error;
         await checkDraft();
-      }catch(error){finishKeywordPopup(error.message || '生成を開始できませんでした。',true);ai.disabled=false;}
+      }catch(error){finishKeywordPopup(shortRegistrationMessage(error.message,'生成を開始できませんでした。'),true);ai.disabled=false;}
     };
     form.append(label,ai,button,result,sourceLinks);
     queueMicrotask(checkDraft);
@@ -1634,7 +1634,7 @@ function renderCatalogDetail(parent,record) {
       try {
         const {error}=await operationRpc('request_oem_amazon_keywords',{store:record.account_code,sku:record.amazon_sku,
           expected_asin:record.asin,content:input.value});
-        result.textContent=error?.message || '検索キーワードの更新を予約しました。';
+        result.textContent=error?shortRegistrationMessage(error.message):'検索キーワードの更新を予約しました。';
         if (!error) {input.readOnly=true;keywordDrafts.delete(draftKey);}
         else button.disabled=false;
       } catch { result.textContent='通信エラー。最新状態を確認してください。';button.disabled=false; }
@@ -1649,7 +1649,7 @@ function renderCatalogDetail(parent,record) {
       button.disabled=true;
       try {
         const {error}=await operationRpc('request_oem_amazon_aplus',{store:record.account_code,sku:record.amazon_sku,expected_asin:record.asin});
-        result.textContent=error?.message || 'A+の登録を受け付けました。';
+        result.textContent=error?shortRegistrationMessage(error.message):'A+の登録を受け付けました。';
         if (error) button.disabled=false;
       } catch {result.textContent='通信エラー。最新状態を確認してください。';button.disabled=false;}
     };
