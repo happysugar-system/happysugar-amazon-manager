@@ -115,7 +115,7 @@ test="""
   await fetch.onclick();check(packageCalls.at(-1).args.body.scope==='item','separate item scope');
   const copy=[...host.querySelectorAll('button')].find(b=>b.textContent==='同じ商品仕様なので空欄へコピー');copy.onclick();
   const inputs=[...host.querySelectorAll('input[type=number]')];
-  check(inputs.map(i=>i.value).join(',')==='6,110,,','correct unit and no package/unitless copy '+inputs.map(i=>i.value));
+  check(inputs.map(i=>i.value).join(',')==='6,110,,,88','correct unit, no package/unitless copy, explicit grams only '+inputs.map(i=>i.value));
   check([...host.querySelectorAll('select')].some(x=>x.value==='millimeters'),'unit paired');
   const sizeInput=host.querySelector('input[aria-label="サイズの自由入力"]');check(sizeInput.value==='M','size copied with picker in sync');
   check(calls.length===before,'no submission');
