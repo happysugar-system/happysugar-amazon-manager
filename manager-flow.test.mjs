@@ -338,6 +338,9 @@ test('competitor package lookup uses only verified Japan packaging and exact chi
  assert.equal(competitorForJob(grouped,'C'),null);
  assert.equal(exactAsin('https://amazon.co.jp.evil.example/dp/'+asin),null);
  assert.equal(exactAsin('https://www.amazon.co.jp@evil.example/dp/'+asin),null);
+ assert.equal(exactAsin('https://www.amazon.co.jp/%E8%A3%BD%E5%93%81/dp/'+asin+'/ref=abc'),asin);
+ assert.equal(exactAsin('amazon.co.jp/商品/dp/'+asin),asin);
+ assert.equal(exactAsin('https://www.amazon.co.jp/dp/'+asin+'/dp/B123456789'),null);
  const item={length:{value:99,unit:'centimeters'},weight:{value:99,unit:'kilograms'}};
  const pkg={length:{value:6,unit:'inches'},width:{value:60,unit:'millimeters'},height:{value:4,unit:'centimeters'},weight:{value:0.2,unit:'kilograms'}};
  assert.deepEqual(packageReference({asin,dimensions:[{marketplaceId:marketplace,item,package:pkg}]},asin),{status:'ok',values:{package_length_cm:15.24,package_width_cm:6,package_height_cm:4,package_weight_g:200}});
@@ -374,4 +377,18 @@ test('package read endpoint respects user auth/RLS and never calls listing or pr
   calls=[];const data=await (await handler(request())).json();assert.equal(data.readOnly,true);assert.equal(data.values.package_weight_g,200);assert.equal(calls.length,4);
   assert.ok(calls.every(x=>x.method==='GET'||x.url.includes('/auth/o2/token')));assert.ok(calls.every(x=>!x.url.includes('/listings/')&&!x.url.includes('/pricing/')));
  }finally{globalThis.fetch=originalFetch;if(originalDeno===undefined)delete globalThis.Deno;else globalThis.Deno=originalDeno;}
+});
+
+test('item lookup never uses package measurements and preserves explicit axis/size',async()=>{
+ const {marketplace,itemReference,packageReference}=await import('./supabase/functions/oem-competitor-package-reference/package-reference.mjs');
+ const asin='B0DNSPMXG5';
+ const c={asin,dimensions:[{marketplaceId:marketplace,item:{length:{value:5,unit:'inches'},width:{value:30,unit:'mm'},weight:{value:.2,unit:'kg'}},package:{length:{value:99,unit:'cm'},height:{value:99,unit:'cm'}}}],attributes:{item_depth_width_height:[{marketplace_id:marketplace,depth:{value:2,unit:'cm'},height:{value:40,unit:'mm'}}],size:[{marketplace_id:marketplace,value:'M'}]}};
+ assert.deepEqual(itemReference(c,asin),{status:'ok',values:{length_cm:12.7,width_cm:3,height_cm:4,depth_cm:2,item_weight_g:200,size:'M'}});
+ assert.deepEqual(packageReference(c,asin).values,{package_length_cm:99,package_height_cm:99});
+ assert.deepEqual(itemReference({asin,dimensions:[{marketplaceId:marketplace,package:{length:{value:99,unit:'cm'}}}]},asin),{status:'unavailable',values:{}});
+ assert.deepEqual(itemReference({asin,dimensions:[{marketplaceId:marketplace,item:{length:{value:5,unit:'cm'}}}]},asin).values,{length_cm:5});
+ assert.deepEqual(itemReference({asin,attributes:{size:[{marketplace_id:marketplace,value:'S'},{marketplace_id:marketplace,value:'M'}],item_length:[{marketplace_id:marketplace,value:50,unit:'cm'},{marketplace_id:marketplace,value:60,unit:'cm'}]}},asin).values,{});
+ assert.equal(itemReference({asin,relationships:[{marketplaceId:marketplace,relationships:[{type:'VARIATION',childAsins:['B123456789']}]}]},asin).status,'parent');
+ assert.ok(text.includes("if(r.fields.some(hasItemReferenceField))addPackageReference(section,j,item.ourSku"));
+ assert.ok(text.includes("if(fields.some(hasItemReferenceField))addPackageReference(specs,j,childReview?.item.ourSku||j.our_sku"));
 });
