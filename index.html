@@ -2377,10 +2377,35 @@ function addSpecExamplePicker(label,input,d,title,info) {
   return true;
 }
 const packageReferenceLabels={package_length_cm:'長さ',package_width_cm:'幅',package_height_cm:'高さ',package_weight_g:'重量'};
-function addPackageReference(parent,j,sku,controls,ref=null) {
-  const box=node('div','','competitor-reference-note'),fetchButton=node('button','競合の梱包情報を取得'),copy=node('button','同じ梱包仕様なので空欄へコピー');
+const itemReferenceLabels={length_cm:'長さ',width_cm:'幅',height_cm:'高さ',depth_cm:'奥行き',thickness_cm:'厚さ',diameter_cm:'直径',item_weight_g:'本体重量',size:'サイズ'};
+const itemScalarReferenceKeys={item_length:'length_cm',item_width:'width_cm',item_height:'height_cm',item_depth:'depth_cm',item_thickness:'thickness_cm',item_diameter:'diameter_cm',item_weight:'item_weight_g'};
+function hasItemReferenceField(d){return Object.hasOwn(itemReferenceLabels,d.key)||Object.hasOwn(itemScalarReferenceKeys,d.key);}
+function copyItemReferenceScalars(controls,values){
+  const cm={centimeters:1,millimeters:0.1,meters:100,inches:2.54,feet:30.48};
+  const g={grams:1,kilograms:1000,milligrams:0.001,pounds:453.59237,ounces:28.349523125};
+  let count=0;
+  for(const [key,source] of Object.entries(itemScalarReferenceKeys)){
+    const input=controls.get(key),u=controls.get(key+'__unit'),v=values[source];
+    // Unitless legacy fields must not receive an unproven unit.
+    if(!input||!u||input.type!=='number'||input.disabled||input.readOnly||input.value.trim()||u.disabled||u.readOnly||!Number.isFinite(v)||v<=0)continue;
+    const units=source.endsWith('_g')?g:cm;
+    const preferred=source.endsWith('_g')?'grams':'centimeters';
+    const options=Array.from(u.options||[]).map(o=>o.value).filter(x=>Object.hasOwn(units,x));
+    const unit=u.value||(options.includes(preferred)?preferred:options.length===1?options[0]:'');
+    if(!Object.hasOwn(units,unit)||!options.includes(unit))continue;
+    const before=u.value;
+    u.value=unit;input.value=String(Number((v/units[unit]).toPrecision(12)));
+    if(!input.checkValidity()||!u.checkValidity()){input.value='';u.value=before;continue;}
+    if(!before){u.dispatchEvent(new Event('input',{bubbles:true}));count++;}
+    input.dispatchEvent(new Event('input',{bubbles:true}));count++;
+  }
+  return count;
+}
+function addPackageReference(parent,j,sku,controls,ref=null,scope='package') {
+  const item=scope==='item',labels=item?itemReferenceLabels:packageReferenceLabels,noun=item?'商品サイズ':'梱包情報',same=item?'同じ商品仕様なので空欄へコピー':'同じ梱包仕様なので空欄へコピー';
+  const box=node('div','','competitor-reference-note'),fetchButton=node('button','競合の'+noun+'を取得'),copy=node('button',same);
   fetchButton.type=copy.type='button';copy.hidden=true;
-  const status=node('p','梱包が同じ商品に限り、競合の参考値を使用できます。','muted');
+  const status=node('p',item?'自社商品と同じ仕様の場合のみ使用できます。':'梱包が同じ商品に限り、競合の参考値を使用できます。','muted');
   status.setAttribute('role','status');
   const valuesText=node('p','','muted'),link=node('a',ref?.shared?'競合ページ（グループ参照） ↗':'Amazonで競合商品を確認 ↗','competitor-link');
   link.target='_blank';link.rel='noopener noreferrer';link.hidden=!ref?.url;
@@ -2389,19 +2414,19 @@ function addPackageReference(parent,j,sku,controls,ref=null) {
   fetchButton.onclick=async()=>{
     if(busy)return;
     busy=true;fetchButton.disabled=true;copy.hidden=true;values={};valuesText.textContent='';
-    status.textContent='競合の梱包寸法・重量を取得中…';
+    status.textContent='競合の'+noun+'を取得中…';
     try{
-      const {data,error}=await db.functions.invoke('oem-competitor-package-reference',{body:{job_id:j.id,sku}});
+      const {data,error}=await db.functions.invoke('oem-competitor-package-reference',{body:{job_id:j.id,sku,scope}});
       if(!box.isConnected)return;
       if(error||!data?.readOnly)throw Error('lookup failed');
       if(/^[A-Z0-9]{10}$/.test(data.asin||'')){link.href='https://www.amazon.co.jp/dp/'+data.asin;link.hidden=false;}
       if(data.status==='no_reference'){status.textContent='対象商品の競合URLを確認してください。';return;}
       if(data.status==='parent'){status.textContent='競合の子商品を指定してください。';return;}
-      if(data.status!=='ok'){status.textContent='競合の梱包情報は取得できません。実際の梱包を確認してください。';return;}
-      values=Object.fromEntries(Object.keys(packageReferenceLabels).filter(k=>typeof data.values?.[k]==='number'&&Number.isFinite(data.values[k])&&data.values[k]>0).map(k=>[k,data.values[k]]));
-      if(!Object.keys(values).length){status.textContent='競合の梱包情報は取得できません。';return;}
-      valuesText.textContent=Object.entries(values).map(([k,v])=>packageReferenceLabels[k]+' '+v+(k.endsWith('_g')?'g':'cm')).join(' ／ ');
-      status.textContent='競合の梱包参考値（自社の梱包と一致する場合のみ使用）';
+      if(data.status!=='ok'){status.textContent='競合の'+noun+'は取得できません。実際の仕様を確認してください。';return;}
+      values=Object.fromEntries(Object.keys(labels).filter(k=>k==='size'?typeof data.values?.[k]==='string'&&data.values[k].trim()&&data.values[k].length<=150:typeof data.values?.[k]==='number'&&Number.isFinite(data.values[k])&&data.values[k]>0).map(k=>[k,data.values[k]]));
+      if(!Object.keys(values).length){status.textContent='競合の'+noun+'は取得できません。';return;}
+      valuesText.textContent=Object.entries(values).map(([k,v])=>labels[k]+' '+v+(k==='size'?'':k.endsWith('_g')?'g':'cm')).join(' ／ ');
+      status.textContent='競合の'+noun+'参考値（自社の仕様と一致する場合のみ使用）';
       copy.hidden=false;
     }catch{if(box.isConnected)status.textContent='競合情報を取得できませんでした。時間をおいて再試行してください。';}
     finally{busy=false;fetchButton.disabled=false;}
@@ -2410,12 +2435,13 @@ function addPackageReference(parent,j,sku,controls,ref=null) {
     let count=0;
     for(const [key,value] of Object.entries(values)){
       const input=controls.get(key);
-      if(!input||input.disabled||input.readOnly||input.value.trim()||input.type!=='number')continue;
-      input.value=String(value);
-      if(!input.checkValidity()){input.value='';continue;}
-      input.dispatchEvent(new Event('input',{bubbles:true}));input._syncSpecPicker?.();count++;
+      if(!input||input.disabled||input.readOnly||input.value.trim()||(key==='size'?!['text','select-one'].includes(input.type):input.type!=='number'))continue;
+      input.value=String(value);input._syncSpecPicker?.();
+      if(input.value!==String(value)||!input.checkValidity()){input.value='';input._syncSpecPicker?.();continue;}
+      input.dispatchEvent(new Event('input',{bubbles:true}));count++;
     }
-    status.textContent=count?count+'項目をコピーしました。自社の梱包と一致することを確認して再申請してください。':'コピーできる空欄がありません。入力済み項目は変更していません。';
+    if(item)count+=copyItemReferenceScalars(controls,values);
+    status.textContent=count?count+'項目をコピーしました。自社の仕様と一致することを確認して再申請してください。':'コピーできる空欄がありません。入力済み項目は変更していません。';
   };
   box.append(fetchButton,valuesText,copy,status,link);parent.append(box);
 }
@@ -2563,6 +2589,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
     if(r?.fields?.length){
       const inputs=new Map();controls.set(item.ourSku,inputs);
       if(r.fields.some(d=>Object.hasOwn(packageReferenceLabels,d.key)))addPackageReference(section,j,item.ourSku,inputs,competitorLinkValue(j,item,source));
+      if(r.fields.some(hasItemReferenceField))addPackageReference(section,j,item.ourSku,inputs,competitorLinkValue(j,item,source),'item');
       for(const d of r.fields){
         const choices=d.type==='boolean'?[['true','はい'],['false','いいえ']]:d.enum?.length?d.enum.map((v,i)=>[String(v),d.enumNames?.[i]||String(v)]):null;
         const input=node(choices?'select':'input');input.required=true;
@@ -2735,6 +2762,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
     const src=await (sourcePromise||competitorSource(j));
     const specInfo=sourceSpecInfo(j,src,prep['自社商品情報']||{});
     if(!form.isConnected)return;
+    if(fields.some(hasItemReferenceField))addPackageReference(specs,j,childReview?.item.ourSku||j.our_sku,controls,competitorLinkValue(j,childReview?.item||null,src),'item');
     if(fields.some(d=>/^package_(weight_g|length_cm|width_cm|height_cm)$/.test(d.key))){
       specs.append(node('p','FBA手数料の再計算に必要な梱包寸法・重量を確認してください。'));
       addPackageReference(specs,j,j.our_sku,controls,competitorLinkValue(j,null,src));
