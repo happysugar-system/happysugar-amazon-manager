@@ -1,4 +1,4 @@
-import { marketplace, competitorForJob, packageReference } from './package-reference.mjs';
+import { marketplace, competitorForJob, packageReference, itemReference } from './package-reference.mjs';
 const cors={"Access-Control-Allow-Origin":"https://happysugar-system.github.io","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{...cors,"Cache-Control":"no-store"}});
 async function fetchJson(url:string,init:RequestInit){
@@ -18,6 +18,7 @@ Deno.serve(async req=>{
   if(!user.ok)return reply({error:'unauthorized'},401);
   const body=await req.json().catch(()=>null);
   if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body?.job_id||'')||typeof body?.sku!=='string'||body.sku.length>120)return reply({error:'invalid request'},400);
+  if(body.scope!=null&&!['package','item'].includes(body.scope))return reply({error:'invalid scope'},400);
   // Use the caller JWT, not a service role; staff_jobs RLS verifies the assigned staff/admin.
   const jobs=await fetchJson(base+'/rest/v1/listing_jobs?select=account_code,our_sku,source_data,checkpoint,status,stage,asin&id=eq.'+encodeURIComponent(body.job_id),{headers});
   const job=jobs.length===1?jobs[0]:null;
@@ -31,7 +32,7 @@ Deno.serve(async req=>{
   if(typeof token.access_token!=='string'||!token.access_token)throw Error('authorization');
   const catalog=await fetchJson('https://sellingpartnerapi-fe.amazon.com/catalog/2022-04-01/items/'+asin+'?'+new URLSearchParams({marketplaceIds:marketplace,includedData:'dimensions,attributes,relationships'}),{headers:{'x-amz-access-token':token.access_token,Accept:'application/json'}});
   // Only the exact Japan ASIN and explicitly declared package measurements.
-  const evidence=packageReference(catalog,asin);
+  const evidence=body.scope==='item'?itemReference(catalog,asin):packageReference(catalog,asin);
   return reply({asin,...evidence,readOnly:true});
  }catch(e){console.warn('competitor package lookup failed',e instanceof Error?e.message:'unknown');return reply({error:'reference unavailable'},502);}
 });
