@@ -1,4 +1,5 @@
 import base64, pathlib, threading, http.server, functools, shutil
+from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright, expect
 ROOT=pathlib.Path(__file__).resolve().parent
 MOCK='''export function createClient(){
@@ -18,7 +19,29 @@ with sync_playwright() as p:
  page.evaluate('window.mock.fail=true');page.locator('#send').click();expect(page.locator('#composeStatus')).to_contain_text('入力内容は残っています');expect(page.locator('#title')).to_have_value('画像改善テスト');page.locator('#send').click();expect(page.locator('#feed h2')).to_have_text('画像改善テスト');assert page.evaluate('Object.keys(window.mock.files).length')==1
  page.get_by_role('button',name='同じ症状・共感 0').click();expect(page.get_by_role('button',name='同じ症状・共感 1')).to_be_visible();page.get_by_role('button',name='詳細・コメント').click();expect(page.locator('#detailBody h2')).to_have_text('画像改善テスト');page.get_by_role('button',name='画像 1 を見る').click();expect(page.locator('#photoBody img')).to_be_visible();page.locator('[data-close=photo]').click()
  page.locator('#commentInput').fill('追加情報です');page.get_by_role('button',name='コメントを送る').click();expect(page.get_by_text('追加情報です',exact=True)).to_be_visible();page.locator('#adminState').select_option('done');page.locator('#adminNote').fill('修正しました');page.get_by_role('button',name='対応状況を保存').click();expect(page.locator('#detailBody .pill.done')).to_have_text('改善完了');page.locator('[data-close=detail]').click();page.locator('[data-view=done]').click();expect(page.locator('#feed h2')).to_have_text('画像改善テスト');expect(page.locator('#done')).to_have_text('1');page.locator('#search').fill('該当なし');expect(page.locator('#feed .empty')).to_be_visible();assert not errors,errors
+ # Product detail launch: auto-open, exact context, no auto-submit, all stores.
+ for store in ['HAPPYSUGAR','Akaaka','SunnyGlow']:
+  context=urlencode({'store':store,'sku':'SKU+1 & 2','asin':'B0HX8XMTX3','product':'商品 & #日本語'})
+  page.goto(url+'?app=registration&compose=1#'+context)
+  expect(page.locator('#compose')).to_be_visible()
+  expect(page.locator('#targetApp')).to_have_value('registration')
+  expect(page.locator('#store')).to_have_value(store)
+  expect(page.locator('#sku')).to_have_value('SKU+1 & 2')
+  expect(page.locator('#body')).to_have_value('商品名：商品 & #日本語\nASIN：B0HX8XMTX3\n\n')
+  expect(page.locator('#title')).to_have_value('')
+  assert page.evaluate('window.mock.tables.team_feedback.length')==0
+  page.locator('#title').fill('商品詳細からの報告')
+  page.locator('#send').click()
+  expect(page.locator('#feed h2')).to_have_text('商品詳細からの報告')
+  assert page.evaluate('window.mock.tables.team_feedback[0].store')==store
+  assert page.evaluate('window.mock.tables.team_feedback[0].sku')=='SKU+1 & 2'
+  page.locator('#newReport').click()
+  expect(page.locator('#sku')).to_have_value('')
+  expect(page.locator('#body')).to_have_value('')
+  expect(page.locator('#store')).to_have_value('all')
+  page.locator('[data-close=compose]').click()
+ page.goto(url+'?app=sales&sku=HS-GEN-TEST')
  # Staff and unauthenticated behavior (no persistent data).
- page.evaluate("sessionStorage.setItem('mock-role','staff')");page.reload();expect(page.locator('#newReport')).to_be_visible();page.locator('#newReport').click();page.locator('#title').fill('スタッフの投稿');page.locator('#send').click();page.get_by_role('button',name='詳細・コメント').click();expect(page.locator('#detailBody h2')).to_have_text('スタッフの投稿');expect(page.locator('.admin-box')).to_have_count(0);page.evaluate("sessionStorage.setItem('mock-role','none')");page.reload();expect(page.locator('#loginLink')).to_be_visible();expect(page.locator('#app')).to_be_hidden();assert not errors,errors
+ page.evaluate("sessionStorage.setItem('mock-role','staff')");page.reload();expect(page.locator('#newReport')).to_be_visible();page.locator('#newReport').click();page.locator('#title').fill('スタッフの投稿');page.locator('#send').click();page.get_by_role('button',name='詳細・コメント').click();expect(page.locator('#detailBody h2')).to_have_text('スタッフの投稿');expect(page.locator('.admin-box')).to_have_count(0);page.evaluate("sessionStorage.setItem('mock-role','none')");page.goto(url+'?app=registration&compose=1#store=HAPPYSUGAR&sku=HS-TEST');expect(page.locator('#loginLink')).to_be_visible();expect(page.locator('#app')).to_be_hidden();expect(page.locator('#compose')).not_to_be_visible();assert not errors,errors
  b.close()
 server.shutdown();print('PASS: mobile layout, login gate, staff role UI, post, screenshot, failed-save retry/no duplicate upload, reaction, comments, admin completion, filters')
