@@ -6,19 +6,19 @@ const units={
 export function exactAsin(raw){
  const v=String(raw??'').trim();
  if(/^[a-z0-9]{10}$/i.test(v))return v.toUpperCase();
- try{const url=new URL(/^www\.amazon\.co\.jp\//i.test(v)?'https://'+v:v);if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||!['amazon.co.jp','www.amazon.co.jp'].includes(url.hostname))return null;
- return url.pathname.match(/^\/(?:dp|gp\/product|gp\/aw\/d)\/([a-z0-9]{10})(?:\/|$)/i)?.[1]?.toUpperCase()??null;}catch{return null;}
+ try{const url=new URL(/^(?:www\.)?amazon\.co\.jp\//i.test(v)?'https://'+v:v);if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.port||!['amazon.co.jp','www.amazon.co.jp'].includes(url.hostname))return null;
+ const matches=[...new Set([...url.pathname.matchAll(/\/(?:dp|gp\/product|gp\/aw\/d)\/([a-z0-9]{10})(?=\/|$)/gi)].map(m=>m[1].toUpperCase()))];return matches.length===1?matches[0]:null;}catch{return null;}
 }
 export function competitorForJob(j,sku){
  if(!j||!['draft','needs_review'].includes(j.status)||j.stage!=='validation'||j.asin||j.checkpoint?.listing_attempted)return null;
  const group=j.checkpoint?.node_variation;
  const fields=j.source_data?.fields||{};
- const source=()=>exactAsin(fields['競合URL']||fields['競合URL（Amazon）'])||exactAsin(j.checkpoint?.preparation_result?.['価格計算結果']?.competitorAsin);
+ const source=()=>(exactAsin(fields['競合URL'])||exactAsin(fields['競合URL（Amazon）']))||exactAsin(j.checkpoint?.preparation_result?.['価格計算結果']?.competitorAsin);
  if(group){
   const children=(group.items||[]).filter(x=>x.ourSku===sku);
   if(children.length!==1)return null;
   const child=children[0];
-  return exactAsin(child.pricing?.competitorAsin||child.competitorAsin||child.competitorUrl)||(sku===j.our_sku?source():null);
+  return (exactAsin(child.pricing?.competitorAsin)||exactAsin(child.competitorAsin)||exactAsin(child.competitorUrl))||(sku===j.our_sku?source():null);
  }
  return sku===j.our_sku?source():null;
 }
@@ -45,5 +45,26 @@ export function packageReference(catalog,asin){
   const val=primary.length?unique(primary):unique(fallback);
   if(val!==null)values['package_'+axis+(axis==='weight'?'_g':'_cm')]=val;
  }
+ return {status:Object.keys(values).length?'ok':'unavailable',values};
+}
+
+// Keep item and package sources separate; never infer depth from length or
+// reconstruct a size from a product title. Only explicit Japan catalogue values.
+export function itemReference(catalog,asin){
+ if(!catalog||catalog.asin!==asin)return {status:'mismatch',values:{}};
+ const relations=onlyJapan(catalog.relationships,'marketplaceId');
+ if(relations.some(r=>(r.relationships||[]).some(rel=>rel.type==='VARIATION'&&rel.childAsins?.length)))return {status:'parent',values:{}};
+ const dimensions=onlyJapan(catalog.dimensions,'marketplaceId'),attrs=catalog.attributes||{},values={};
+ const dimensionFields=['item_dimensions','item_length_width_height','item_depth_width_height','item_length_width_thickness','item_length_width','item_width_height','item_height_width','item_depth_width','item_height_depth','item_length_height'];
+ for(const axis of ['length','width','height','depth','thickness','diameter','weight']){
+  const kind=axis==='weight'?'weight':'dimension';
+  const primary=dimensions.map(r=>convert(r.item?.[axis],kind)).filter(x=>x!==null);
+  const scalar=onlyJapan(attrs['item_'+axis],'marketplace_id').map(r=>convert(r,kind));
+  const nested=axis==='weight'?[]:dimensionFields.flatMap(key=>onlyJapan(attrs[key],'marketplace_id').map(r=>convert(r[axis],kind)));
+  const val=primary.length?unique(primary):unique([...scalar,...nested]);
+  if(val!==null)values[axis==='weight'?'item_weight_g':axis+'_cm']=val;
+ }
+ const size=unique(onlyJapan(attrs.size,'marketplace_id').map(r=>typeof r.value==='string'&&r.value.trim()&&r.value.trim().length<=150?r.value.trim():null));
+ if(size!==null)values.size=size;
  return {status:Object.keys(values).length?'ok':'unavailable',values};
 }
