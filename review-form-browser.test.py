@@ -1,8 +1,10 @@
 from pathlib import Path
 import os, subprocess, tempfile
 s=Path('index.html').read_text()
+assert 'id="portalReturn" class="portal-return" href="./portal.html"' in s
+assert 'f.replaceChildren(product,makeProductFeedbackLink(j),workflow)' in s
 def block(a,b): return s[s.index(a):s.index(b,s.index(a)+len(a))]
-src='\n'.join(block(a,b) for a,b in [('function node(', 'function storeBadge('),('function specDefinitions(', 'function addProductTypeReview('),('function productTypeChange(', 'function addSafetyReview('),('function renderReview(', 'function addIdentityCorrection('),('const fieldLabels=', 'function numericSpecCandidates('),('async function addConfirmation(', 'function visibleDelivery(')])
+src='\n'.join(block(a,b) for a,b in [('function node(', 'function storeBadge('),('function productFeedbackHref(', 'function openDetail('),('function specDefinitions(', 'function addProductTypeReview('),('function productTypeChange(', 'function addSafetyReview('),('function renderReview(', 'function addIdentityCorrection('),('const fieldLabels=', 'function numericSpecCandidates('),('async function addConfirmation(', 'function visibleDelivery(')])
 stub="""
 const calls=[],activeSubmissions=new Set(),specQueued=new Map();
 let activeUserId='staff',activeTab='',reviewGroup='',catalogMode=false,isAdmin=true;
@@ -20,6 +22,17 @@ function check(ok,label){if(!ok)throw Error(label);}
 # actual browser, stub only external services
 test="""
 (async()=>{try{
+ for(const account_code of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
+   const j={account_code,our_sku:'SG+1 & 2',asin:'B0HX8XMTX3',title:'商品 & #日本語'};
+   const link=makeProductFeedbackLink(j);
+   const raw=link.getAttribute('href'), url=new URL(raw,'https://example.test/a/index.html'), ctx=new URLSearchParams(url.hash.slice(1));
+   check(url.pathname==='/a/feedback.html'&&url.searchParams.get('app')==='registration'&&url.searchParams.get('compose')==='1','feedback launch URL');
+   check(ctx.get('store')===account_code&&ctx.get('sku')===j.our_sku&&ctx.get('asin')===j.asin&&ctx.get('product')===j.title,'exact product context');
+   check(link.target==='_blank'&&link.rel==='noopener noreferrer'&&link.textContent==='改善ノートに記載','preserve existing detail');
+   const catalog=makeProductFeedbackLink({account_code,amazon_sku:'AMAZON-SKU',_catalog:{asin:'B0HX8XMTX3'}});
+   check(new URLSearchParams(new URL(catalog.getAttribute('href'),'https://example.test').hash.slice(1)).get('sku')==='AMAZON-SKU','catalog fallback');
+ }
+
  for(const account_code of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
  const j={id:account_code,account_code,our_sku:'fixture',title:'洗車グローブ',updated_at:'2026-12-26',last_error:'外注・編集側の最新データと登録用の文章、画像または参照先が異なります。',checkpoint:{node_review_detail:{kind:'source',issues:[{field:'元データ',reason:'不一致'}]}}};
  const old={'基本必須属性不足':['color','size']};
