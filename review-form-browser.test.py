@@ -13,7 +13,7 @@ const addPrices=()=>new Map(), competitorSource=async()=>({fields:{}}),markCorre
 const $=()=>({open:false});
 const competitorLinkValue=()=>({url:'https://www.amazon.co.jp/dp/B0DNSPMXG5'});
 const packageCalls=[];
-const db={functions:{invoke:async(name,args)=>{packageCalls.push({name,args});return {data:{status:'ok',readOnly:true,asin:'B0DNSPMXG5',values:{package_length_cm:12,package_width_cm:8,package_height_cm:4,package_weight_g:100}}};}},from:t=>({select:()=>({eq:()=>({maybeSingle:async()=>t==='listing_jobs'?{data:{source_data:{approval_sources:{editing:{book_id:'mock-sheet'}}}}}:{data:{specs:{}}}})})})};
+const db={functions:{invoke:async(name,args)=>{packageCalls.push({name,args});return {data:{status:'ok',readOnly:true,asin:'B0DNSPMXG5',values:args.body.scope==='item'?{length_cm:11,width_cm:6,height_cm:3,size:'M',item_weight_g:88}:{package_length_cm:12,package_width_cm:8,package_height_cm:4,package_weight_g:100}}};}},from:t=>({select:()=>({eq:()=>({maybeSingle:async()=>t==='listing_jobs'?{data:{source_data:{approval_sources:{editing:{book_id:'mock-sheet'}}}}}:{data:{specs:{}}}})})})};
 async function operationRpc(name,args){calls.push({name,args});return {error:null};}
 function check(ok,label){if(!ok)throw Error(label);}
 """
@@ -103,6 +103,22 @@ test="""
   copy.onclick();check(inputs.map(i=>i.value).join(',')==='14,8,4,100','copy blanks only');check(calls.length===before,'no auto submission');
   await host.querySelector('form').onsubmit(new Event('submit'));
   check(calls.at(-1).args.attributes.package_length_cm==='14'&&calls.at(-1).args.attributes.package_weight_g==='100','explicit save exact values');
+  host.remove();
+ }
+ // Product-size reference never populates package data and handles explicit scalar units.
+ for(const account_code of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
+  const j={id:account_code,account_code,our_sku:'item-test',title:'サイズテスト',updated_at:'2026-12-27',checkpoint:{},last_error:''};
+  const fields=[{key:'width_cm',type:'number',label:'幅',min:.01},{key:'item_length',type:'number',label:'長さ',min:.01},{key:'item_length__unit',type:'string',label:'長さの単位',enum:['millimeters']},{key:'size',type:'string',label:'サイズ'},{key:'package_weight_g',type:'number',label:'梱包重量',min:.01},{key:'item_weight',type:'number',label:'単位未取得の本体重量',min:.01}];
+  const prep={'入力項目定義':{fields},'基本必須属性不足':fields.map(f=>f.key)};
+  const host=document.createElement('section');document.body.append(host);await addConfirmation(host,j,prep);
+  const before=calls.length;const fetch=[...host.querySelectorAll('button')].find(b=>b.textContent==='競合の商品サイズを取得');check(!!fetch,'item button');
+  await fetch.onclick();check(packageCalls.at(-1).args.body.scope==='item','separate item scope');
+  const copy=[...host.querySelectorAll('button')].find(b=>b.textContent==='同じ商品仕様なので空欄へコピー');copy.onclick();
+  const inputs=[...host.querySelectorAll('input[type=number]')];
+  check(inputs.map(i=>i.value).join(',')==='6,110,,','correct unit and no package/unitless copy '+inputs.map(i=>i.value));
+  check([...host.querySelectorAll('select')].some(x=>x.value==='millimeters'),'unit paired');
+  const sizeInput=host.querySelector('input[aria-label="サイズの自由入力"]');check(sizeInput.value==='M','size copied with picker in sync');
+  check(calls.length===before,'no submission');
   host.remove();
  }
  // Amazon's nested anyOf examples remain optional; explicit custom text is preserved.
