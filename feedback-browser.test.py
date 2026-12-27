@@ -22,6 +22,7 @@ with sync_playwright() as p:
  # Product detail launch: auto-open, exact context, no auto-submit, all stores.
  for store in ['HAPPYSUGAR','Akaaka','SunnyGlow']:
   context=urlencode({'store':store,'sku':'SKU+1 & 2','asin':'B0HX8XMTX3','product':'商品 & #日本語'})
+  page.goto(url) # A fresh page, not a fragment-only navigation.
   page.goto(url+'?app=registration&compose=1#'+context)
   expect(page.locator('#compose')).to_be_visible()
   expect(page.locator('#targetApp')).to_have_value('registration')
