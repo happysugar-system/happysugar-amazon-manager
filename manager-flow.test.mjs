@@ -323,3 +323,55 @@ test('asynchronous repair status and keyword errors use bounded display messages
  assert.doesNotMatch(text,/finishKeywordPopup\(error\.message/);
  assert.doesNotMatch(text,/(?:status|result)\.textContent\s*=\s*error\?\.message/);
 });
+
+test('competitor package lookup uses only verified Japan packaging and exact child ASIN',async()=>{
+ const {marketplace,packageReference,competitorForJob,exactAsin}=await import('./supabase/functions/oem-competitor-package-reference/package-reference.mjs');
+ const asin='B0DNSPMXG5';
+ const job={status:'draft',stage:'validation',our_sku:'A',source_data:{fields:{'競合URL':'https://www.amazon.co.jp/dp/'+asin}},checkpoint:{}};
+ assert.equal(competitorForJob(job,'A'),asin);
+ assert.equal(competitorForJob(job,'B'),null);
+ assert.equal(competitorForJob({...job,asin:'B000000000'},'A'),null);
+ assert.equal(competitorForJob({...job,checkpoint:{listing_attempted:true}},'A'),null);
+ const grouped={...job,checkpoint:{node_variation:{items:[{ourSku:'A'},{ourSku:'B',pricing:{competitorAsin:'B123456789'}},{ourSku:'C'}]}}};
+ assert.equal(competitorForJob(grouped,'A'),asin);
+ assert.equal(competitorForJob(grouped,'B'),'B123456789');
+ assert.equal(competitorForJob(grouped,'C'),null);
+ assert.equal(exactAsin('https://amazon.co.jp.evil.example/dp/'+asin),null);
+ assert.equal(exactAsin('https://www.amazon.co.jp@evil.example/dp/'+asin),null);
+ const item={length:{value:99,unit:'centimeters'},weight:{value:99,unit:'kilograms'}};
+ const pkg={length:{value:6,unit:'inches'},width:{value:60,unit:'millimeters'},height:{value:4,unit:'centimeters'},weight:{value:0.2,unit:'kilograms'}};
+ assert.deepEqual(packageReference({asin,dimensions:[{marketplaceId:marketplace,item,package:pkg}]},asin),{status:'ok',values:{package_length_cm:15.24,package_width_cm:6,package_height_cm:4,package_weight_g:200}});
+ assert.deepEqual(packageReference({asin,dimensions:[{marketplaceId:marketplace,item}]},asin),{status:'unavailable',values:{}});
+ assert.deepEqual(packageReference({asin,dimensions:[{marketplaceId:'OTHER',package:pkg}]},asin),{status:'unavailable',values:{}});
+ assert.equal(packageReference({asin:'B123456789'},asin).status,'mismatch');
+ assert.equal(packageReference({asin,relationships:[{marketplaceId:marketplace,relationships:[{type:'VARIATION',childAsins:['B123456789']}]}],dimensions:[{marketplaceId:marketplace,package:pkg}]},asin).status,'parent');
+ const partial=packageReference({asin,attributes:{item_package_weight:[{marketplace_id:marketplace,value:0.5,unit:'pounds'}],item_weight:[{marketplace_id:marketplace,value:10,unit:'kg'}]}},asin);
+ assert.deepEqual(partial.values,{package_weight_g:226.796185});
+ const conflict=packageReference({asin,dimensions:[{marketplaceId:marketplace,package:pkg},{marketplaceId:marketplace,package:{length:{value:8,unit:'cm'}}}]},asin);
+ assert.ok(!('package_length_cm' in conflict.values));
+});
+
+test('package read endpoint respects user auth/RLS and never calls listing or price APIs',async()=>{
+ const originalFetch=globalThis.fetch,originalDeno=globalThis.Deno;
+ let handler,allowed=true,visible=true,calls=[];
+ const asin='B0DNSPMXG5',job={status:'draft',stage:'validation',our_sku:'X',account_code:'HAPPYSUGAR',source_data:{fields:{'競合URL':asin}},checkpoint:{}};
+ globalThis.Deno={serve(fn){handler=fn;},env:{get(name){return name==='SUPABASE_URL'?'https://fixture.supabase.co':'test-only';}}};
+ globalThis.fetch=async(url,init={})=>{
+  calls.push({url:String(url),method:init.method||'GET'});
+  if(String(url).includes('/auth/v1/user'))return Response.json({}, {status:allowed?200:401});
+  if(String(url).includes('/rest/v1/listing_jobs'))return Response.json(visible?[job]:[]);
+  if(String(url).includes('api.amazon.com/auth/o2/token'))return Response.json({access_token:'fixture-token'});
+  if(String(url).includes('/catalog/2022-04-01/items/'))return Response.json({asin,dimensions:[{marketplaceId:'A1VC38T7YXB528',package:{weight:{value:200,unit:'grams'}}}]});
+  throw Error('unexpected external request');
+ };
+ try{
+  await import('./supabase/functions/oem-competitor-package-reference/index.ts');
+  const request=(sku='X',auth=true)=>new Request('https://fixture.example',{method:'POST',headers:auth?{'Content-Type':'application/json',Authorization:'Bearer fixture'}:{'Content-Type':'application/json'},body:JSON.stringify({job_id:'403ce817-067b-4827-bf48-39125a0a1951',sku})});
+  assert.equal((await handler(request('X',false))).status,401);assert.equal(calls.length,0);
+  allowed=false;assert.equal((await handler(request())).status,401);assert.equal(calls.length,1);
+  allowed=true;visible=false;calls=[];assert.equal((await handler(request())).status,403);assert.equal(calls.length,2);
+  visible=true;calls=[];assert.equal((await (await handler(request('OTHER'))).json()).status,'no_reference');assert.equal(calls.length,2);
+  calls=[];const data=await (await handler(request())).json();assert.equal(data.readOnly,true);assert.equal(data.values.package_weight_g,200);assert.equal(calls.length,4);
+  assert.ok(calls.every(x=>x.method==='GET'||x.url.includes('/auth/o2/token')));assert.ok(calls.every(x=>!x.url.includes('/listings/')&&!x.url.includes('/pricing/')));
+ }finally{globalThis.fetch=originalFetch;if(originalDeno===undefined)delete globalThis.Deno;else globalThis.Deno=originalDeno;}
+});
