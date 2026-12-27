@@ -3077,7 +3077,8 @@ $('detail').addEventListener('close',()=>{detailJobId=null;if(detailScroll!=null
 window.addEventListener('pagehide',saveView);
 let scrollSave;
 window.addEventListener('scroll',()=>{clearTimeout(scrollSave);scrollSave=setTimeout(saveView,100);},{passive:true});
-setInterval(()=>{if(canAutoRefresh())void refresh(true)},30000);
+// Keep manual refresh, submissions and detail polling unchanged. Only background list polling is less frequent.
+setInterval(()=>{if(canAutoRefresh())void refresh(true)},60000);
 // The interval will resume after returning; do not refresh on visibility/focus itself.
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveView()});for(const id of ['store','search'])$(id).addEventListener('input',()=>{render();saveView();});
 let recovering=false;
