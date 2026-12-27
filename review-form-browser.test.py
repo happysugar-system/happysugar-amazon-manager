@@ -11,7 +11,9 @@ const actionGuidance=()=>'', errorLabel=()=>'';
 const missingSpecs=p=>!!p['基本必須属性不足']?.length;
 const addPrices=()=>new Map(), competitorSource=async()=>({fields:{}}),markCorrectionSaved=()=>{},render=()=>{},saveView=()=>{},refresh=async()=>{};
 const $=()=>({open:false});
-const db={from:t=>({select:()=>({eq:()=>({maybeSingle:async()=>t==='listing_jobs'?{data:{source_data:{approval_sources:{editing:{book_id:'mock-sheet'}}}}}:{data:{specs:{}}}})})})};
+const competitorLinkValue=()=>({url:'https://www.amazon.co.jp/dp/B0DNSPMXG5'});
+const packageCalls=[];
+const db={functions:{invoke:async(name,args)=>{packageCalls.push({name,args});return {data:{status:'ok',readOnly:true,asin:'B0DNSPMXG5',values:{package_length_cm:12,package_width_cm:8,package_height_cm:4,package_weight_g:100}}};}},from:t=>({select:()=>({eq:()=>({maybeSingle:async()=>t==='listing_jobs'?{data:{source_data:{approval_sources:{editing:{book_id:'mock-sheet'}}}}}:{data:{specs:{}}}})})})};
 async function operationRpc(name,args){calls.push({name,args});return {error:null};}
 function check(ok,label){if(!ok)throw Error(label);}
 """
@@ -84,6 +86,23 @@ test="""
   check(host.querySelector('button').textContent==='元データ修正後に再チェック','theme requires source correction');
   check(host.innerText.includes('商品マスター'),'theme source guidance');
   check(host.querySelectorAll('input,select').length===0,'no invented controls');
+  host.remove();
+ }
+ // Competition package reference is deliberately copied, not submitted or assumed measured.
+ for(const account_code of ['HAPPYSUGAR','Akaaka','SunnyGlow']){
+  const j={id:account_code,account_code,our_sku:'package-test',title:'梱包テスト',updated_at:'2026-12-27',checkpoint:{node_review_detail:{kind:'research'}},last_error:'FBA手数料：正の円金額が必要です'};
+  const keys=['package_length_cm','package_width_cm','package_height_cm','package_weight_g'];
+  const prep={'入力項目定義':{fields:keys.map(key=>({key,type:'number',label:key,min:0.01}))},'基本必須属性不足':keys};
+  const host=document.createElement('section');document.body.append(host);await addConfirmation(host,j,prep);
+  const inputs=[...host.querySelectorAll('input[type=number]')];check(inputs.length===4,'package fields');
+  inputs[0].value='14';inputs[0].dispatchEvent(new Event('input',{bubbles:true}));
+  const before=calls.length;const fetch=[...host.querySelectorAll('button')].find(b=>b.textContent==='競合の梱包情報を取得');
+  await fetch.onclick();check(packageCalls.at(-1).name==='oem-competitor-package-reference'&&packageCalls.at(-1).args.body.sku==='package-test','correct competitor job');
+  check(inputs[1].value===''&&calls.length===before,'fetch no write');
+  const copy=[...host.querySelectorAll('button')].find(b=>b.textContent==='同じ梱包仕様なので空欄へコピー');check(!copy.hidden,'copy visible');
+  copy.onclick();check(inputs.map(i=>i.value).join(',')==='14,8,4,100','copy blanks only');check(calls.length===before,'no auto submission');
+  await host.querySelector('form').onsubmit(new Event('submit'));
+  check(calls.at(-1).args.attributes.package_length_cm==='14'&&calls.at(-1).args.attributes.package_weight_g==='100','explicit save exact values');
   host.remove();
  }
  // Amazon's nested anyOf examples remain optional; explicit custom text is preserved.
