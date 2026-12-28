@@ -4,9 +4,10 @@ export function parseSettings(s){
  if(!words.length)throw Error('keywords');
  return {...s,keywords:words};
 }
-export function chooseTerms(s,kind,date=new Date()){
+export function chooseTerms(s,kind,date=new Date(),previous=[]){
  const words=parseSettings(s).keywords;
- const offset=kind==='daily'?(Math.floor((date.getTime()+9*3600000)/86400000)*2)%words.length:0;
+ const last=[...previous].reverse().find(word=>words.includes(word));
+ const offset=last!==undefined?(words.indexOf(last)+1)%words.length:kind==='daily'?(Math.floor((date.getTime()+9*3600000)/86400000)*2)%words.length:0;
  return [...new Set([words[offset],words[(offset+1)%words.length]])];
 }
 const dimFactor={cm:1,centimeter:1,centimeters:1,mm:0.1,millimeter:0.1,millimeters:0.1,in:2.54,inches:2.54,inch:2.54,m:100,meter:100,meters:100};
