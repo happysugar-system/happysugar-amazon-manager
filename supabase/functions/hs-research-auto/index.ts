@@ -1,3 +1,4 @@
+import {keepaUrl,keepaProjection} from './keepa.mjs';
 import {amazonUrl,project} from './catalog.mjs';
 import {autoItem,parseSettings,chooseTerms,prefilter,qualify,score,uniqueRows} from './rules.mjs';
 const cors={'Access-Control-Allow-Origin':'https://happysugar-system.github.io','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
@@ -7,6 +8,11 @@ async function json(url:string,init:RequestInit){
  const r=await fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(12000)});
  if(!r.ok){const e:any=new Error('HTTP '+r.status);e.status=r.status;throw e}
  return await r.json();
+}
+function dominantBrandShare(items:any[]){
+ const counts=new Map<string,number>();let n=0;
+ for(const i of items){const brand=i.brand?.trim().toLowerCase();if(!brand)continue;n++;counts.set(brand,(counts.get(brand)||0)+1);}
+ return n>=5?Math.max(...counts.values())/n:null;
 }
 const delay=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 let tokenCache:{value:string,until:number}|null=null;
@@ -55,7 +61,7 @@ Deno.serve(async req=>{
   const summary:any={catalogItems:0,duplicate:0,rank:0,size:0,unknownSize:0,price:0,offers:0,unknownPrice:0,priceChecked:0};
   async function lookup(kind:'search'|'offers',query:string){
    if(stop)return null;
-   const k=JSON.stringify(['HAPPYSUGAR',kind==='search'?'auto-search':'offers',query]);
+   const k=JSON.stringify(['HAPPYSUGAR',kind==='search'?'auto-search-v2':'offers',query]);
    const cached=await s!.rest('hs_research_amazon_cache?'+new URLSearchParams({select:'payload,fetched_at',cache_key:'eq.'+k,expires_at:'gt.'+new Date().toISOString(),limit:'1'}));
    if(cached.length===1){cacheHits++;return {...cached[0].payload,fetchedAt:cached[0].fetched_at};}
    if(last)await delay(Math.max(0,3200-(Date.now()-last)));
@@ -66,14 +72,14 @@ Deno.serve(async req=>{
     const token=await amazonToken();let url=amazonUrl({kind,query});
     if(kind==='search'){const u=new URL(url);u.searchParams.set('includedData','summaries,images,salesRanks,productTypes,dimensions');url=u.href;}
     const raw=await json(url,{headers:{'x-amz-access-token':token,Accept:'application/json'}});
-    const payload=kind==='search'?{items:(Array.isArray(raw.items)?raw.items:[]).slice(0,10).map(autoItem).filter(Boolean)}:project('offers',raw,query);
+    const payload=kind==='search'?{items:(Array.isArray(raw.items)?raw.items:[]).slice(0,10).map(autoItem).filter(Boolean),resultCount:Number.isSafeInteger(raw.numberOfResults)&&raw.numberOfResults>=0?raw.numberOfResults:null}:project('offers',raw,query);
     const now=new Date(),ttl=kind==='search'?21600:3600;
     const r=await fetch(s!.base+'/rest/v1/hs_research_amazon_cache?on_conflict=cache_key',{method:'POST',headers:{...s!.headers,Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({cache_key:k,payload,fetched_at:now.toISOString(),expires_at:new Date(now.getTime()+ttl*1000).toISOString()}),redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error('cache write');return {...payload,fetchedAt:now.toISOString()};
    }catch(e){errors++;if([401,403,429].includes((e as any).status)){stop=true;if((e as any).status===401)tokenCache=null;}return null;}
   }
   const rows:any[]=[];
-  for(const term of terms){const r=await lookup('search',term);if(r)rows.push(...r.items.map((x:any)=>({...x,keyword:term,catalogFetchedAt:r.fetchedAt})));if(stop)break;}
+  for(const term of terms){const r=await lookup('search',term);if(r)rows.push(...r.items.map((x:any)=>({...x,keyword:term,catalogFetchedAt:r.fetchedAt,market:{resultCount:r.resultCount??null,sampleSize:r.items.length,brandCount:new Set(r.items.map((i:any)=>i.brand?.trim().toLowerCase()).filter(Boolean)).size,knownBrandItems:r.items.filter((i:any)=>i.brand?.trim()).length,maxBrandShare:dominantBrandShare(r.items)}})));if(stop)break;}
   summary.catalogItems=rows.length;
   const asins=[...new Set(rows.map(x=>x.asin))];
   let excluded:string[]=[];
@@ -91,6 +97,33 @@ Deno.serve(async req=>{
    const reason=qualify(row,p,cfg);if(reason){summary[reason]++;continue;}
    proposals.push({...row,price:p.lowestNewLanded,offerCount:p.offerCount,priceFetchedAt:p.fetchedAt,priority:score(row,p,cfg)});
   }
+  // Keepa is supplemental: any missing configuration, limit or failure preserves Amazon results.
+  summary.keepaStatus=cfg.keepa_enabled?'not_configured':'disabled';
+  summary.keepaTokens=0;summary.keepaCacheHits=0;
+  const keepaKey=Deno.env.get('HS_RESEARCH_KEEPA_API_KEY')?.trim();
+  if(cfg.keepa_enabled&&keepaKey&&proposals.length){
+   try{
+    const missing=[];
+    for(const p of proposals){
+     const key=JSON.stringify(['KEEPA-JP','screen-v1',p.asin]);
+     const cached=await s.rest('hs_research_amazon_cache?'+new URLSearchParams({select:'payload,fetched_at',cache_key:'eq.'+key,expires_at:'gt.'+new Date().toISOString(),limit:'1'}));
+     if(cached.length===1){p.keepa=cached[0].payload.data;summary.keepaCacheHits++;}else missing.push(p);
+    }
+    if(missing.length){
+     const asins=missing.map(p=>p.asin);
+     const raw=await json(keepaUrl(keepaKey,asins),{headers:{Accept:'application/json','Accept-Encoding':'gzip'}});
+     if(!Array.isArray(raw.products))throw Error('Keepa invalid response');
+     summary.keepaTokens=Number.isSafeInteger(raw.tokensConsumed)&&raw.tokensConsumed>=0?raw.tokensConsumed:null;
+     const now=new Date(),mapped=new Map(raw.products.map((x:any)=>keepaProjection(x,asins,now.getTime())).filter(Boolean).map((x:any)=>[x.asin,x]));
+     for(const p of missing){
+      p.keepa=mapped.get(p.asin)||null;
+      const r=await fetch(s.base+'/rest/v1/hs_research_amazon_cache?on_conflict=cache_key',{method:'POST',headers:{...s.headers,Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({cache_key:JSON.stringify(['KEEPA-JP','screen-v1',p.asin]),payload:{data:p.keepa},fetched_at:now.toISOString(),expires_at:new Date(now.getTime()+86400000).toISOString()}),redirect:'error',signal:AbortSignal.timeout(10000)});
+      if(!r.ok)throw Error('Keepa cache');
+     }
+    }
+    summary.keepaStatus=proposals.every(p=>p.keepa?.lastUpdate)?'complete':'partial';
+   }catch{summary.keepaStatus='unavailable';}
+  }else if(cfg.keepa_enabled&&keepaKey){summary.keepaStatus='no_candidates';}
   proposals.sort((a,b)=>b.priority-a.priority||a.asin.localeCompare(b.asin));
   Object.assign(summary,{eligibleBeforePrice:qualifying.length,notPriceChecked:qualifying.length-summary.priceChecked,apiCalls:upstream,cacheHits,errors});
   const status=errors?(summary.catalogItems?'partial':'failed'):'complete';
