@@ -21,29 +21,30 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  ids.get('busy').append(new Element());
  const document={getElementById:id=>{if(!ids.has(id)){const node=walk(id);if(node)return node;}return ids.get(id)||null},createElement:()=>new Element()};
  function walk(id){const find=n=>n.id===id?n:n.children.map(find).find(Boolean);return [...ids.values()].map(find).find(Boolean)}
- const calls=[];const now=new Date().toISOString();
+ const calls=[],keepaCalls=[];const now=new Date().toISOString();
  const mockRequest=async(kind,query,store,price)=>{
  calls.push({kind,query,store,price});if(kind==='item')return {items:[{asin:query,title:'Mock title',ranks:[{kind:'displayGroup',rank:10}]}],fetchedAt:now};
  if(kind==='offers')return {lowestNewLanded:query==='B012345679'?null:1680,offerCount:2};
  if(kind==='fees')return {asin:query,price,referralFee:208,fbaFee:318,otherFee:0,feeRate:208/price*100,fetchedAt:now};
  };
  const js=source.replace(/^import .*\n/gm,'').split('await run(async()=>{if(demo)')[0].replace(/async function marketRequest\(kind,query,store,price\)\{[\s\S]*?\n\}/,'const marketRequest=mockRequest;');
- const context=vm.createContext({document,location:{search:''},URLSearchParams,URL,Date,Number,Math,console,setTimeout,confirm:()=>true,...detail,...model,mockRequest});
- vm.runInContext(js+"\nuser={id:'test'};edit();",context);
+ const context=vm.createContext({document,location:{search:''},URLSearchParams,URL,Date,Number,Math,console,setTimeout,crypto,confirm:()=>true,...detail,...model,mockRequest});
+ context.keepaMock={functions:{invoke:async(name,{body})=>{keepaCalls.push({name,body});return {data:{status:'ok',data:{asin:body.asin,ratingCount:87,monthlySoldLowerBound:100},fetchedAt:now}}}}};vm.runInContext(js+"\nuser={id:'test'};db=keepaMock;edit();",context);
  const $=id=>document.getElementById(id);
  assert.equal($('detailEntry').hidden,true);
  $('f_asin').input('https://www.amazon.co.jp/dp/B012345678');$('quickUnit').input('3.5');$('quickQuantity').input('4');
  assert.equal(Number($('f_cost').value),420);
  await $('quickCalculate').onclick();
  assert.match($('calc').textContent,/43.7%/);
- assert.deepEqual(calls.map(x=>x.kind),['item','offers','fees']);
+ assert.deepEqual(calls.map(x=>x.kind),['item','offers','fees']);assert.equal(keepaCalls.length,1);assert.equal($('f_reviews').value,'87');assert.equal($('f_monthly_sales').value,'100');assert.match($('keepaMarketStatus').textContent,/100点以上/);assert.match($('feeAmount').textContent,/208円/);
  $('quickUnit').input('4');assert.match($('calc').textContent,/40.1%/);
- await $('quickCalculate').onclick();assert.equal(calls.length,3);
+ await $('quickCalculate').onclick();assert.equal(calls.length,3);assert.equal(keepaCalls.length,1);
  $('f_price').input('1700');assert.match($('calc').textContent,/未計算/);
  await $('quickCalculate').onclick();assert.equal(calls.length,4);assert.equal(calls[3].price,1700);
  $('quickNext').onclick();assert.equal($('detailEntry').hidden,false);assert.equal($('quickEntry').hidden,true);
  const r=vm.runInContext('record()',context);
- assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);
+ assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);assert.equal(r.research_details.keepa_market.ratingCount,87);
+ $('productType').value='variation';vm.runInContext('showVariation()',context);const group=$('variationGroup').value;assert.match(group,/^[a-f0-9-]{36}$/);vm.runInContext('showVariation()',context);assert.equal($('variationGroup').value,group);
  vm.runInContext('edit()',context);$('f_asin').input('B012345679');$('quickUnit').input('3');await $('quickCalculate').onclick();
  assert.match($('message').textContent,/販売予定価格を入力/);assert.match($('calc').textContent,/未計算/);
  $('f_price').input('1600');await $('quickCalculate').onclick();assert.match($('calc').textContent,/35%達成/);
