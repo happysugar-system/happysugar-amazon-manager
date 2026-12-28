@@ -2,14 +2,16 @@ export const JP='A1VC38T7YXB528';
 const stores=['HAPPYSUGAR','AKAAKA','SUNNYGLOW'];
 export function requestInput(body){
  const store=String(body?.store||'').toUpperCase(),kind=body?.kind;
- if(!stores.includes(store)||!['search','item','offers'].includes(kind)||typeof body?.query!=='string')return null;
+ if(!stores.includes(store)||!['search','item','offers','fees'].includes(kind)||typeof body?.query!=='string')return null;
  let query=body.query.trim().replace(/\s+/g,' ');
  if(kind==='search'){if(!query||query.length>100||/[\u0000-\u001f,]/.test(query))return null;}
  else{query=query.toUpperCase();if(!/^[A-Z0-9]{10}$/.test(query))return null;}
+ if(kind==='fees'){const price=body.price;if(!Number.isSafeInteger(price)||price<100||price>100000)return null;return {store,kind,query,price};}
  return {store,kind,query};
 }
 export function amazonUrl({kind,query}){
  const base='https://sellingpartnerapi-fe.amazon.com';
+ if(kind==='fees')return base+'/products/fees/v0/items/'+query+'/feesEstimate';
  if(kind==='offers')return base+'/products/pricing/v0/items/'+query+'/offers?'+new URLSearchParams({MarketplaceId:JP,ItemCondition:'New'});
  const params={marketplaceIds:JP,includedData:'summaries,images,salesRanks,productTypes'};
  if(kind==='search')Object.assign(params,{keywords:query,pageSize:'10'});

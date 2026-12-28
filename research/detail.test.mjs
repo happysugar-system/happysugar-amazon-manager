@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {importCost,emptyPart,detailValidation} from './detail.mjs';
+test('30x quantity and set components',()=>{assert.equal(importCost([{unit_yuan:1.86,quantity:4}],30),224);assert.equal(importCost([{unit_yuan:2,quantity:4},{unit_yuan:1,quantity:4}],30),360);assert.equal(importCost([{unit_yuan:8,quantity:1}],30),240);assert.equal(importCost([emptyPart()],30),null);assert.equal(importCost([{unit_yuan:3,quantity:0}],30),null);assert.ok(detailValidation({type:'single',parts:[{quantity:0}]}));});

@@ -1,3 +1,4 @@
+import {feeRequest,feeProjection} from './fees.mjs';
 import { requestInput,amazonUrl,project } from './catalog.mjs';
 const cors={'Access-Control-Allow-Origin':'https://happysugar-system.github.io','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:cors});
@@ -30,7 +31,7 @@ Deno.serve(async req=>{
   const staff=await json(base+'/rest/v1/staff_profiles?select=active,display_name&user_id=eq.'+encodeURIComponent(user.id),{headers});
   if(staff.length!==1||!staff[0].active||staff[0].display_name==='スタッフテスト')return reply({error:'forbidden'},403);
   const input=requestInput(await req.json().catch(()=>null));if(!input)return reply({error:'invalid request'},400);
-  const key=JSON.stringify([input.store,input.kind,input.query]);
+  const key=JSON.stringify(input.kind==='fees'?[input.store,input.kind,input.query,input.price]:[input.store,input.kind,input.query]);
   const svc=env('SUPABASE_SERVICE_ROLE_KEY'),server={apikey:svc,Authorization:'Bearer '+svc,'Content-Type':'application/json'};
   const cacheUrl=base+'/rest/v1/hs_research_amazon_cache';
   const cache=await json(cacheUrl+'?'+new URLSearchParams({select:'payload,fetched_at',cache_key:'eq.'+key,expires_at:'gt.'+new Date().toISOString(),limit:'1'}),{headers:server});
@@ -40,8 +41,8 @@ Deno.serve(async req=>{
   if(allowed!==true)return reply({error:'limit',message:'検索間隔または本日のリサーチ上限に達しました。時間をおいて再試行してください。'},429);
   const access=await token(input.store);
   let raw;
-  try{raw=await json(amazonUrl(input),{headers:{'x-amz-access-token':access,Accept:'application/json'}})}catch(e){if((e as any).status===401)tokens.delete(input.store);throw e;}
-  const payload=project(input.kind,raw,input.query),now=new Date(),ttl=input.kind==='offers'?3600:21600;
+  try{raw=await json(amazonUrl(input),{headers:{'x-amz-access-token':access,Accept:'application/json',...(input.kind==='fees'?{'Content-Type':'application/json'}:{})},...(input.kind==='fees'?{method:'POST',body:JSON.stringify(feeRequest(input.query,input.price))}:{})})}catch(e){if((e as any).status===401)tokens.delete(input.store);throw e;}
+  const payload=input.kind==='fees'?feeProjection(raw,input.query,input.price):project(input.kind,raw,input.query),now=new Date(),ttl=input.kind==='offers'?3600:21600;
   const saved=await fetch(cacheUrl+'?on_conflict=cache_key',{method:'POST',headers:{...server,Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({cache_key:key,payload,fetched_at:now.toISOString(),expires_at:new Date(now.getTime()+ttl*1000).toISOString()}),signal:AbortSignal.timeout(10000),redirect:'error'});
   if(!saved.ok)throw Error('cache write failed');
   return reply({...payload,fetchedAt:now.toISOString(),cached:false});
