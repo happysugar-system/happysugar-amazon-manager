@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import * as detail from './detail.mjs';
+import * as model from './model.mjs';
+const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+const source=readFileSync(new URL('./ui.mjs',import.meta.url),'utf8');
+class Element {
+ constructor(){this.children=[];this.dataset={};this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};this.classList={toggle(){}}}
+ append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}} replaceChildren(){this.children=[]}
+ setAttribute(){} scrollIntoView(){} addEventListener(k,f){(this.listeners[k]??=[]).push(f)}
+ input(v){this.value=v;for(const f of this.listeners.input||[])f({target:this})}
+ set value(v){this._value=String(v)} get value(){return this._value??""}
+ get firstElementChild(){return this.children[0]}
+ querySelectorAll(sel){return this.children.flatMap(n=>[...(n.dataset.part&&(sel==='[data-part]'||sel==='[data-part="'+n.dataset.part+'"]')?[n]:[]),...n.querySelectorAll(sel)])}
+ querySelector(sel){return this.querySelectorAll(sel)[0]}
+}
+test('quick flow with mocked Amazon reads, no writes and one canonical draft',async()=>{
+ const ids=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
+ ids.get('busy').append(new Element());
+ const document={getElementById:id=>{if(!ids.has(id)){const node=walk(id);if(node)return node;}return ids.get(id)||null},createElement:()=>new Element()};
+ function walk(id){const find=n=>n.id===id?n:n.children.map(find).find(Boolean);return [...ids.values()].map(find).find(Boolean)}
+ const calls=[];const now=new Date().toISOString();
+ const mockRequest=async(kind,query,store,price)=>{
+ calls.push({kind,query,store,price});if(kind==='item')return {items:[{asin:query,title:'Mock title',ranks:[{kind:'displayGroup',rank:10}]}],fetchedAt:now};
+ if(kind==='offers')return {lowestNewLanded:query==='B012345679'?null:1680,offerCount:2};
+ if(kind==='fees')return {asin:query,price,referralFee:208,fbaFee:318,otherFee:0,feeRate:208/price*100,fetchedAt:now};
+ };
+ const js=source.replace(/^import .*\n/gm,'').split('await run(async()=>{if(demo)')[0].replace(/async function marketRequest\(kind,query,store,price\)\{[\s\S]*?\n\}/,'const marketRequest=mockRequest;');
+ const context=vm.createContext({document,location:{search:''},URLSearchParams,URL,Date,Number,Math,console,setTimeout,confirm:()=>true,...detail,...model,mockRequest});
+ vm.runInContext(js+"\nuser={id:'test'};edit();",context);
+ const $=id=>document.getElementById(id);
+ assert.equal($('detailEntry').hidden,true);
+ $('f_asin').input('https://www.amazon.co.jp/dp/B012345678');$('quickUnit').input('3.5');$('quickQuantity').input('4');
+ assert.equal(Number($('f_cost').value),420);
+ await $('quickCalculate').onclick();
+ assert.match($('calc').textContent,/43.7%/);
+ assert.deepEqual(calls.map(x=>x.kind),['item','offers','fees']);
+ $('quickUnit').input('4');assert.match($('calc').textContent,/40.1%/);
+ await $('quickCalculate').onclick();assert.equal(calls.length,3);
+ $('f_price').input('1700');assert.match($('calc').textContent,/未計算/);
+ await $('quickCalculate').onclick();assert.equal(calls.length,4);assert.equal(calls[3].price,1700);
+ $('quickNext').onclick();assert.equal($('detailEntry').hidden,false);assert.equal($('quickEntry').hidden,true);
+ const r=vm.runInContext('record()',context);
+ assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);
+ vm.runInContext('edit()',context);$('f_asin').input('B012345679');$('quickUnit').input('3');await $('quickCalculate').onclick();
+ assert.match($('message').textContent,/販売予定価格を入力/);assert.match($('calc').textContent,/未計算/);
+ $('f_price').input('1600');await $('quickCalculate').onclick();assert.match($('calc').textContent,/35%達成/);
+ $('f_asin').input('B012345680');assert.equal($('f_price').value,'');assert.match($('calc').textContent,/未計算/);
+});
