@@ -32,7 +32,7 @@ export async function initAuto({db,admin,run,use}){
    body.append(el('p','競合梱包：'+(p.packageWeightG===null?'重量未取得':p.packageWeightG+'g')+' ／ '+(p.maxSideCm===null?'最長辺未取得':p.maxSideCm+'cm')+' ／ 仕入れ原価・商品化可否は要確認','muted'));
    const aScreen=p.screen,k=p.keepa||{};
    body.append(el('p',screenLabels[aScreen.status]+' ｜ 想定粗利 '+(aScreen.margin===null?'未計算':aScreen.margin.toFixed(1)+'%')+' ｜ 粗利35%を確保できる輸入原価上限 '+(aScreen.maxCost===null?'未計算':aScreen.maxCost<0?'原価0円でも未達':money(aScreen.maxCost)),'tag'));
-   body.append(el('p','試算：販売価格 '+money(aScreen.price)+'、輸入原価 '+money(aScreen.cost)+'、販売手数料 '+aScreen.rate+'%、FBA '+money(aScreen.fba)+'、その他 '+money(aScreen.other),'muted'));
+   body.append(el('p','試算：販売価格 '+money(aScreen.price)+'、輸入原価 '+money(aScreen.cost)+'、販売手数料 '+aScreen.rate+'%、FBA '+money(aScreen.fba)+(aScreen.fbaFromKeepa?'（Keepa競合参考）':'（仮設定）')+'、その他 '+money(aScreen.other),'muted'));
    body.append(el('p','キーワード検索件数（参考） '+(p.market?.resultCount??'未取得')+' ／ 取得した'+(p.market?.sampleSize??'―')+'商品中の既知ブランド数 '+(p.market?.brandCount??'未取得')+' ／ 最多ブランド比率 '+(p.market?.maxBrandShare==null?'未取得':Math.round(p.market.maxBrandShare*100)+'%（取得サンプル内）'),'muted'));
    if(p.keepa)body.append(el('p','Keepa：90日平均新品価格 '+money(k.avgNewPrice90)+' ／ 90日平均新品オファー '+(k.avgNewOffers90??'未取得')+' ／ 30日順位改善回数 '+(k.rankDrops30??'未取得')+' ／ 過去1か月購入表示 '+(k.monthlySoldLowerBound==null?'未取得':k.monthlySoldLowerBound+'以上')+' ／ 評価 '+(k.rating??'未取得')+'（評価件数 '+(k.ratingCount??'未取得')+'）','muted'));
    body.append(el('p',aScreen.reasons.join(' ／ '),'muted'));
