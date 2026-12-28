@@ -2645,7 +2645,7 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
       if(r.fields.some(d=>Object.hasOwn(packageReferenceLabels,d.key)))addPackageReference(section,j,item.ourSku,inputs,competitorLinkValue(j,item,source));
       if(r.fields.some(hasItemReferenceField))addPackageReference(section,j,item.ourSku,inputs,competitorLinkValue(j,item,source),'item');
       for(const d of r.fields){
-        const choices=d.type==='boolean'?[['true','はい'],['false','いいえ']]:d.enum?.length?d.enum.map((v,i)=>[String(v),d.enumNames?.[i]||String(v)]):null;
+        const choices=d.type==='boolean'?[['true','はい'],['false','いいえ']]:d.enum?.length?d.enum.map((v,i)=>[String(v),(d.key==='ink__base__value'&&v==='pigment'?'顔料（ピグメント）':d.enumNames?.[i]||String(v))]):null;
         const input=node(choices?'select':'input');input.required=true;
         if(choices)input.append(new Option('選択してください',''),...choices.map(([v,l])=>new Option(l,v)));
         else if(['integer','number'].includes(d.type)){
@@ -2839,7 +2839,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
     const reasons = prep['入力項目定義']?.errors || {};
     for (const d of fields) {
       const choices = d.type === 'boolean' ? [['true','はい'],['false','いいえ']] :
-        d.enum?.length?d.enum.map((value,index)=>[String(value),d.enumNames?.[index] || String(value)]):null;
+        d.enum?.length?d.enum.map((value,index)=>[String(value),(d.key==='ink__base__value'&&value==='pigment'?'顔料（ピグメント）':d.enumNames?.[index] || String(value))]):null;
       const input = node(choices ? 'select' : 'input');
       input.required = true;
       if (choices) {
