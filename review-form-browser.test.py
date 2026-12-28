@@ -157,6 +157,16 @@ test="""
  check(slipperHost.innerText.includes('有効な選択肢がなく')&&slipperHost.innerText.includes('定義修正後に再チェック'),'missing choices guidance');
  check(!slipperHost.querySelector('input')&&calls.length===n,'no fabricated footwear input or mutation');
  slipperHost.remove();
+ const shoeHost=document.createElement('section');document.body.append(shoeHost);
+ const shoeFields=[{key:'footwear_size__size_class',type:'string',label:'表記方法',enum:['alpha','measurement_range'],enumNames:['アルファベット','範囲']},{key:'footwear_size__size',type:'string',label:'適応足サイズ',enum:['one_size','measurement_25_point_0_centimeters'],dependsOn:'footwear_size__size_class',enumByValue:{alpha:['one_size'],measurement_range:['measurement_25_point_0_centimeters']}},{key:'footwear_size__to_size',type:'string',label:'上限',enum:['__single_size__','measurement_27_point_0_centimeters'],dependsOn:'footwear_size__size_class',enumByValue:{alpha:['__single_size__'],measurement_range:['measurement_27_point_0_centimeters']}}];
+ await addConfirmation(shoeHost,slipper,{'基本必須属性不足':['footwear_size'],'入力項目定義':{fields:shoeFields,errors:{}}});
+ const [cls,sz,last]=shoeHost.querySelectorAll('select');
+ check(sz.options.length===1&&last.options.length===1,'dependent sizes initially empty');
+ cls.value='alpha';cls.dispatchEvent(new Event('change',{bubbles:true}));check(sz.options.length===2&&last.value==='__single_size__','single-size choice only');
+ sz.value='one_size';cls.value='measurement_range';cls.dispatchEvent(new Event('change',{bubbles:true}));
+ check(sz.value===''&&last.value===''&&sz.options[1].value==='measurement_25_point_0_centimeters','invalid prior size cleared');
+ check(calls.length===n,'no Amazon write for choice changes');
+ shoeHost.remove();
  document.title='REVIEW_OK';document.body.textContent='Three stores: six actual DOM submissions, mocked RPC, passed';
  }catch(e){document.title='REVIEW_FAIL';document.body.textContent=e.stack;}})();
 """

@@ -2302,6 +2302,24 @@ function specFieldLabel(d){
   if(!['number','integer'].includes(d.type)||typeof unit!=='string'||!unit.trim()||label.includes(unit))return label;
   return label+'（'+unit+'）';
 }
+// The PTD supplies the allowed values for each parent selection. Never turn
+// an out-of-class saved value into an accepted option.
+function applyDependentSpecChoices(inputs,fields){
+  for(const d of fields){
+    const input=inputs.get(d.key),parent=inputs.get(d.dependsOn);
+    if(!input||!parent||!d.enumByValue||!Array.isArray(d.enum))continue;
+    const refresh=()=>{
+      const allowed=d.enumByValue[parent.value]||[],previous=input.value;
+      input.replaceChildren(new Option('選択してください',''),...d.enum.flatMap((v,i)=>allowed.includes(v)?[new Option(d.enumNames?.[i]||String(v),String(v))]:[]));
+      input.value=allowed.includes(previous)?previous:'';
+      // This is a UI sentinel, not an Amazon value or a product assumption.
+      if(allowed.length===1&&allowed[0]==='__single_size__')input.value=allowed[0];
+      input.setCustomValidity('');
+    };
+    parent.addEventListener('change',refresh);parent.addEventListener('input',refresh);
+    refresh();
+  }
+}
 function specInputExamples(d,title='',info={}) {
   if(d.type==='boolean'||d.enum?.length||['number','integer'].includes(d.type))return [];
   const common={
@@ -2661,6 +2679,8 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
         if(r.errors?.[d.key])section.append(node('p',shortRegistrationMessage(r.errors[d.key],'入力内容を確認してください。'),'error'));
         inputs.set(d.key,input);
       }
+      applyDependentSpecChoices(inputs,r.fields);
+      if(r.fields.some(d=>d.key.startsWith('footwear_size__')))section.append(node('p','適応する足のサイズを確認してください。靴の外寸や外国サイズを日本の足サイズとして転記しないでください。','muted'));
     }
     // All reviewed fields can be copied, but never overwrite a child's own input.
     if(full && (r?.fields?.length || Object.keys(saved).length)){
@@ -2874,6 +2894,16 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
         specs.append(node('p','Amazonの定義に合う単位へ自動換算します。','muted'));
       controls.set(d.key,input);
     }
+    applyDependentSpecChoices(controls,fields);
+    if(fields.some(d=>d.key.startsWith('footwear_size__'))){
+      const supplier=src?.fields?.['UID（OurSKU）']===j.our_sku&&String(src?.fields?.JAN||'')===String(j.jan||'')&&j.jan?src.fields:null;
+      specs.append(node('p','適応する足のサイズを確認してください。靴の外寸や外国サイズを日本の足サイズとして転記しないでください。','muted'));
+      if(supplier){
+        const evidence=[supplier['商品サイズ']&&'商品外寸：'+supplier['商品サイズ'],supplier['色(1688表記)']&&'仕入先表記：'+supplier['色(1688表記)'],supplier['サイズ(1688表記)']&&'仕入先サイズ：'+supplier['サイズ(1688表記)']].filter(Boolean);
+        if(evidence.length)addExpandableReview(specs,'商品マスター・仕入先の参考表記',evidence);
+      }
+    }
+    if(fields.some(d=>/^(grit|ink|head|stones)__/.test(d.key)))specs.append(node('p','該当しない仕様は作らず、現物・仕入先を確認してください。商品分類が合わない場合は改善ノートから確認を依頼してください。','muted'));
   }
   if (safetyInput?.blocked) {
     button.hidden=true;
