@@ -26,7 +26,7 @@
 - テスト: node --test supabase/functions/hs-research-auto/rules.test.mjs
 
 ## 粗利35%・競合・差別化スクリーニング
-- screen-schema.sql: リサーチ設定だけに追加。共通設定の初期試算は輸入原価300円、販売手数料16.5%、FBA500円、その他0円。原価上限は競合価格とKeepaの90日平均新品価格の低い方、想定手数料から算出し、仕入見積りは自動登録しない。
+- screen-schema.sql: リサーチ設定だけに追加。共通設定の初期試算は輸入原価300円、販売手数料16.5%、FBA500円、その他0円。原価上限は競合価格とKeepaの90日平均新品価格の低い方、想定手数料（Keepaで取得できた競合FBA手数料は参考値として優先）から算出し、仕入見積りは自動登録しない。
 - 検索件数はキーワード参考値(既定1000件)、最多ブランド比率は取得サンプルのみ(50%以下)、同一ASINの新品オファー数は既定3件以下。市場の正確な競合数ではない。Amazon出品、条件外、親ASIN重複は表示上区別し、元候補は消さない。
 - Keepa APIは既契約のサーバー専用環境変数 HS_RESEARCH_KEEPA_API_KEY のみ。日本ドメイン、最大6 ASINの1バッチ、stats=90、history=0、update=-1、rating=1（最大12トークン/回、通常日次1＋手動3回の最大48、失敗日次の明示再試行を含め最大60）。24時間キャッシュ。エラー/キーなし/古いデータはAmazon検索を壊さず追加確認。月間購入表示は下限、順位改善回数は実売数ではない。評価4.2以下・評価件数20以上を改善点調査の目安にするが、レビュー本文は取得しない。
 - 既存の手動検索・承認・Amazon書込み設定には変更なし。テスト: node --test research/*.test.mjs supabase/functions/hs-research-amazon/*.test.mjs supabase/functions/hs-research-auto/*.test.mjs
