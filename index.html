@@ -2286,7 +2286,7 @@ function addCompetitorLink(parent,j,item,sourcePromise,showMissing=false) {
   void sourcePromise.then(source=>{if(wrap.isConnected)show(source);});
 }
 const fieldLabels={subject_keyword:'検索用キーワード（Amazon追加項目）',generic_keyword:'検索キーワード',target_audience_keyword:'対象のお客様（検索キーワードとは別）',material_composition:'素材構成・混紡率',safety_warning:'安全上の注意事項',recommended_browse_nodes:'Amazon商品カテゴリ',care_instructions:'お手入れ・取り扱い方法',fabric_type:'素材・繊維の種類',weight_classification:'重量分類（生地の厚さ・重さ）',specific_uses_for_product:'商品の用途（何に使う商品か）',directions:'使用方法',contains_liquid_contents:'液体が含まれていますか？'};
-const reviewAttributeLabels={variation_theme:'バリエーションテーマ',item_name:'商品名',bullet_point:'商品説明（箇条書き）',product_description:'商品説明',generic_keyword:'検索キーワード',material:'素材',number_of_items:'入り数',unit_count:'ユニット数',product_type:'商品分類',manufacturer_minimum_age:'メーカー推奨の最低年齢',manufacturer_maximum_age:'メーカー推奨の最高年齢',size:'サイズ',color:'カラー',pattern:'柄',pattern_name:'柄の名称',shape:'形状',style:'スタイル',department:'対象のお客様',age_range_description:'対象年齢層',target_gender:'対象性別',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリーの素材分類',stones:'石の種類・情報',item_length:'商品本体の長さ',item_dimensions:'商品本体の寸法',item_length_width:'商品本体の長さ・幅',closure:'留め具・開閉方式',inner:'内側の素材・仕様',outer:'外側の素材・仕様',is_heat_sensitive:'熱に弱い商品か',is_expiration_dated_product:'使用期限のある商品か',is_assembly_required:'組み立てが必要か',theme:'バリエーションテーマ',variantAttribute:'バリエーション属性',price:'販売価格',packageWeight:'梱包重量',packageDimensions:'梱包寸法',fba:'FBA設定',swatch:'色見本画像'};
+const reviewAttributeLabels={footwear_size:'靴サイズ',variation_theme:'バリエーションテーマ',item_name:'商品名',bullet_point:'商品説明（箇条書き）',product_description:'商品説明',generic_keyword:'検索キーワード',material:'素材',number_of_items:'入り数',unit_count:'ユニット数',product_type:'商品分類',manufacturer_minimum_age:'メーカー推奨の最低年齢',manufacturer_maximum_age:'メーカー推奨の最高年齢',size:'サイズ',color:'カラー',pattern:'柄',pattern_name:'柄の名称',shape:'形状',style:'スタイル',department:'対象のお客様',age_range_description:'対象年齢層',target_gender:'対象性別',gem_type:'宝石の種類',jewelry_material_categorization:'ジュエリーの素材分類',stones:'石の種類・情報',item_length:'商品本体の長さ',item_dimensions:'商品本体の寸法',item_length_width:'商品本体の長さ・幅',closure:'留め具・開閉方式',inner:'内側の素材・仕様',outer:'外側の素材・仕様',is_heat_sensitive:'熱に弱い商品か',is_expiration_dated_product:'使用期限のある商品か',is_assembly_required:'組み立てが必要か',theme:'バリエーションテーマ',variantAttribute:'バリエーション属性',price:'販売価格',packageWeight:'梱包重量',packageDimensions:'梱包寸法',fba:'FBA設定',swatch:'色見本画像'};
 function reviewIssueLabel(raw,detail={}){
   const v=String(raw||'').trim();
   const m=/^([A-Za-z0-9_-]+)[：:]([a-zA-Z_][a-zA-Z_0-9]*)$/.exec(v);
@@ -2774,6 +2774,11 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
     if (!form.isConnected) return;
     if (error) { result.textContent='保存済み仕様の取得に失敗しました。画面を更新してください。'; return; }
     const fields = permittedFields;
+    const unresolvedDimensions=fields.filter(d=>/^(length|width|height|depth|thickness)_cm$/.test(d.key)&&!(d.competitorCandidates||[]).length&&!prep['入力項目定義']?.dimensions?.[d.key.replace('_cm','')]);
+    if(unresolvedDimensions.length){
+      specs.append(node('p','競合・仕入先で寸法が確認できない場合は、実物を測るか仕入先に確認してください。別の方向の寸法や梱包寸法で代用しないでください。','muted'));
+      {const link=makeProductFeedbackLink(j);link.removeAttribute('id');specs.append(link);}
+    }
     if (resolution) {
       const i=fields.findIndex(d=>d.key==='selling_quantity');
       if (i>=0) fields.splice(i,1);
@@ -2882,8 +2887,17 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
       specs.append(node('p','最新の商品情報を再取得します。'));
       button.textContent='元データを再取得して再申請';
     }else if(missingSpecs(prep)||review?.issues?.some(i=>/必須|商品タイプ定義/.test(i.reason||''))){
-      specs.append(node('p','入力欄を再取得します。'));
-      button.textContent='不足項目を再チェック';
+      const fieldErrors=prep['入力項目定義']?.errors||{};
+      const noOptions=Object.entries(fieldErrors).filter(([,v])=>/期待値がありません|選択肢がありません|許容値がありません/.test(String(v)));
+      if(noOptions.length){
+        specs.append(node('p','Amazonの商品タイプ定義に有効な選択肢がなく、現在は入力できません。何度も再チェックせず、管理者に商品分類・項目定義の確認を依頼してください。','error'));
+        for(const [key,value] of noOptions)specs.append(node('p',(reviewAttributeLabels[key]||key)+'：'+shortRegistrationMessage(value,'選択肢が取得できません。'),'muted'));
+        {const link=makeProductFeedbackLink(j);link.removeAttribute('id');specs.append(link);}
+        button.textContent='定義修正後に再チェック';
+      }else{
+        specs.append(node('p','入力欄を再取得します。'));
+        button.textContent='不足項目を再チェック';
+      }
     }else{
       specs.append(node('p',repairGuidance(j,review)));
       button.textContent='元データを再取得して再申請';

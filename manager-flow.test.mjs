@@ -392,3 +392,21 @@ test('item lookup never uses package measurements and preserves explicit axis/si
  assert.ok(text.includes("if(r.fields.some(hasItemReferenceField))addPackageReference(section,j,item.ourSku"));
  assert.ok(text.includes("if(fields.some(hasItemReferenceField))addPackageReference(specs,j,childReview?.item.ourSku||j.our_sku"));
 });
+
+test('image handoff includes current bullets and description, prioritizes BEAF, and never invents missing text',async()=>{
+ const sales=fs.readFileSync(new URL('./sales-dashboard.html',import.meta.url),'utf8');
+ const begin=sales.indexOf('const imageCopyCache='),end=sales.indexOf('async function imgBatchZip',begin);
+ let reads=0;
+ const ctx=vm.createContext({changeReq:async(p,b)=>{reads++;assert.deepEqual(JSON.parse(JSON.stringify(p)),{store:'SUNNYGLOW',sku:'S',asin:'B000000001'});assert.equal(b.action,'read');return {bullets:['実物の特徴'],description:['実物の説明']}}});
+ vm.runInContext(sales.slice(begin,end),ctx);
+ const scope={account:'SUNNYGLOW',sku:'S',asin:'B000000001'},live={};
+ ctx.scope=scope;ctx.live=live;
+ const copy=await vm.runInContext('imgListingCopy(scope,live)',ctx);ctx.copy=copy;
+ const result=vm.runInContext('imgCopyEvidence(copy)',ctx);
+ assert.match(result,/BEAF/);assert.match(result,/実物の特徴/);assert.match(result,/実物の説明/);
+ assert.match(result,/MAINは文字なし/);
+ assert.match(vm.runInContext('imgCopyEvidence(null)',ctx),/未取得。推測せず/);
+ await vm.runInContext('imgListingCopy(scope,live)',ctx);assert.equal(reads,1);
+ const prompt=vm.runInContext('imgBatchPrompt(scope,"商品",[{target:"MAIN",source:"MAIN",existing:true}],{MAIN:"main.jpg"},null,null,copy)',ctx);
+ assert.match(prompt,/純白背景・文字装飾なし/);assert.match(prompt,/実物の特徴/);
+});
