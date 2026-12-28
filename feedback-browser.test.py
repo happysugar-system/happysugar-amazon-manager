@@ -61,7 +61,7 @@ with sync_playwright() as p:
  page.get_by_role('button',name='詳細・コメント').click();expect(page.locator('#detailBody .confirm-review')).to_be_visible()
  page.evaluate("window.mock.confirmError=true")
  page.locator('#detailBody .confirm-review').click();expect(page.locator('#detailStatus')).to_contain_text('権限がありません');expect(page.locator('#detailBody .pill.verify')).to_be_visible()
- page.evaluate("window.mock.confirmError=false;window.mock.tables.team_feedback[0].updated_at='2026-12-28T00:00:00Z'")
+ page.evaluate("window.mock.confirmError=false;window.mock.tables.team_feedback[0]={...window.mock.tables.team_feedback[0],updated_at:'2026-12-28T00:00:00Z'}")
  page.locator('#detailBody .confirm-review').click();expect(page.locator('#detailStatus')).to_contain_text('最新の内容')
  page.locator('#detailBody .confirm-review').click();expect(page.locator('#detailBody .pill.done')).to_have_text('改善完了')
  expect(page.locator('#detailStatus')).to_contain_text('改善済みになりました')
