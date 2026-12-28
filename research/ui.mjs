@@ -1,5 +1,5 @@
 import {stores,labels,asinOf,profit,nextActions,validate} from './model.mjs';
-import {initAuto} from './auto.mjs';
+import {initAuto} from './auto.mjs?v=20261228-keepa2';
 const $=id=>document.getElementById(id), demo=new URLSearchParams(location.search).get('demo')==='1';
 const columns='id,owner_id,store,title,asin,supplier_url,keyword,notes,differentiation,price,cost,fee_rate,fba,ad_rate,other,rank,reviews,monthly_sales,evidence,status,updated_at';
 const types=[['store','店舗','select'],['title','商品名','text'],['asin','競合ASIN / Amazon商品URL','text'],['keyword','検索キーワード','text'],['supplier_url','中国仕入れ先URL','url'],['rank','ランキング','number'],['reviews','レビュー数','number'],['monthly_sales','推定月間販売数（任意）','number'],['evidence','市場データの取得元・確認日','text'],['price','販売予定価格（円）','number'],['cost','輸入原価見積り（円）','number'],['fee_rate','販売手数料率（%）','number'],['fba','FBA手数料（円）','number'],['ad_rate','広告費率（%）','number'],['other','その他費用（円）','number'],['differentiation','差別化・レビューの改善点','textarea'],['notes','商品仕様・サイズ・数量・画像指示メモ','textarea']];
