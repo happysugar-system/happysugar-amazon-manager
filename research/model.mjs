@@ -7,7 +7,8 @@ export function asinOf(s=''){
 export function profit(r){
  const fields=['price','cost','fee_rate','fba','ad_rate','other'];
  if(fields.some(k=>r[k]===null||r[k]===undefined||r[k]===''||!Number.isFinite(Number(r[k]))||Number(r[k])<0)||Number(r.price)<=0||Number(r.fee_rate)>100||Number(r.ad_rate)>100)return null;
- const p=Number(r.price), saleFee=Math.round(p*Number(r.fee_rate)/100), ad=Math.round(p*Number(r.ad_rate)/100);
+ const quote=r.research_details?.fee_quote;
+ const p=Number(r.price), exact=quote&&quote.asin===r.asin&&quote.store===r.store&&quote.price===p&&Number.isFinite(quote.referralFee)&&quote.feeRate===Number(r.fee_rate)&&quote.fbaFee===Number(r.fba)&&quote.otherFee===Number(r.other),saleFee=exact?quote.referralFee:Math.round(p*Number(r.fee_rate)/100), ad=Math.round(p*Number(r.ad_rate)/100);
  const gross=p-Number(r.cost)-saleFee-Number(r.fba)-Number(r.other);
  return {gross,margin:gross/p*100,afterAds:gross-ad,ad,saleFee};
 }
