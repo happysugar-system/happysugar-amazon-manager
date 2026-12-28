@@ -9,6 +9,18 @@ src+=block('$("impAnalyze").onclick=', '$("impApply").onclick=')
 prep=block('prep.onclick=async()=>{if(!active())return;if(impBusy)', ' copy.onclick=async()=>')
 markup=re.search(r'<p id="impAnalyzeStatus"[^>]*></p>',s)
 assert markup and 'ChatGPTの画面には送信されません' in s
+# Link stays inside the AI dialog and keeps ongoing edits in the existing tab.
+from html.parser import HTMLParser
+class LinkCheck(HTMLParser):
+ def __init__(self): super().__init__(); self.dialog=[]; self.link=None
+ def handle_starttag(self,tag,attrs):
+  attrs=dict(attrs)
+  if tag=='dialog': self.dialog.append(attrs.get('id'))
+  if tag=='a' and attrs.get('id')=='impFeedback': self.link=(self.dialog[-1],attrs)
+ def handle_endtag(self,tag):
+  if tag=='dialog' and self.dialog: self.dialog.pop()
+links=LinkCheck();links.feed(s)
+assert links.link[0]=='impDialog' and links.link[1]['href']=='./feedback.html?app=sales' and links.link[1]['target']=='_blank' and links.link[1]['rel']=='noopener'
 stub='''
 const $=id=>document.getElementById(id),BASE="https://example.invalid",KEY="test";
 let session={user:{id:"u"},access_token:"token",expiry:Date.now()+999999},calls=[],mode="success",release;
