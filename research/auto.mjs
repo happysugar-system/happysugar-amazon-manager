@@ -1,4 +1,4 @@
-import {screenDefaults,screenRows,money} from './screen.mjs';
+import {screenDefaults,screenRows,money} from './screen.mjs?v=20261228-keepa2';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
 const settingsFields={autoMin:'min_price',autoMax:'max_price',autoRank:'max_rank',autoOffers:'max_offers',autoWeight:'max_weight_g',autoSide:'max_side_cm'};
