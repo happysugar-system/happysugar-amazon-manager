@@ -7,9 +7,10 @@ export function screen(p,settings,now=Date.now()){
  const fresh=t=>typeof t==='string'&&Number.isFinite(Date.parse(t))&&Date.parse(t)<=now+60000&&now-Date.parse(t)<=7*86400000;
  const hist=fresh(k.lastUpdate),ratingFresh=typeof k.ratingDate==='string'&&now-Date.parse(k.ratingDate)<=30*86400000&&Date.parse(k.ratingDate)<=now+60000;
  const price=known(p.price,1)?Math.floor(hist&&known(k.avgNewPrice90,1)?Math.min(p.price,k.avgNewPrice90):p.price):null;
- // Assumed fees are conservative floors; competing ASIN's estimated fees are not own costs.
+ // Referral is conservatively bounded by the assumption; FBA uses the competitor estimate when available, otherwise the fallback. Neither is the own SKU's fee.
  const rate=Math.max(Number(s.screen_fee_rate),hist&&known(k.referralPct)?k.referralPct:0);
- const fba=Math.max(Number(s.screen_fba),hist&&known(k.fbaFee)?k.fbaFee:0);
+ const fbaFromKeepa=hist&&known(k.fbaFee,1);
+ const fba=fbaFromKeepa?k.fbaFee:Number(s.screen_fba);
  const other=Number(s.screen_other),cost=Number(s.screen_cost);
  const saleFee=price===null?null:Math.ceil(price*rate/100);
  const maxCost=price===null?null:Math.floor(price*65/100)-saleFee-fba-other;
@@ -25,7 +26,7 @@ export function screen(p,settings,now=Date.now()){
  const demandWeak=hist&&known(k.monthlySoldLowerBound,1)&&k.monthlySoldLowerBound<50&&known(k.rankDrops30)&&k.rankDrops30<10;
  const status=!profitPass||competitionFail||demandWeak?'outside':competitionPass&&improve&&demand?'priority':'check';
  const reasons=[profitPass?'想定条件で粗利35%以上':'想定条件で粗利35%未達',competitionFail?'競合指標の上限超過・ブランド集中・Amazon出品ありのいずれか':competitionPass?'検索件数・オファー数の条件内':'競合指標の追加確認',improve?'低めの評価＋評価件数あり：不満点を調査':'差別化はレビュー・仕様の確認が必要',demand?'Keepa需要指標あり':demandWeak?'Keepa需要指標が基準未達':'需要の追加確認'];
- return {status,price,rate,fba,other,cost,maxCost,margin,profitPass,competitionPass,improve,demand,reasons,hist};
+ return {status,price,rate,fba,fbaFromKeepa,other,cost,maxCost,margin,profitPass,competitionPass,improve,demand,reasons,hist};
 }
 export function screenRows(rows,settings,now=Date.now()){
  const order={priority:0,check:1,outside:2},seen=new Set();
