@@ -143,6 +143,20 @@ test="""
  walletPicker.value='0';walletPicker.dispatchEvent(new Event('change',{bubbles:true}));check(walletInput.value==='フェイクレザー','Amazon example exact value');
  walletPicker.value='custom';walletPicker.dispatchEvent(new Event('change',{bubbles:true}));walletInput.value='合成皮革';walletInput.dispatchEvent(new Event('input',{bubbles:true}));check(!walletInput.hidden && walletInput.value==='合成皮革','custom wallet value');
  walletLabel.remove();
+ // A thickness recorded in the source is never saved as height automatically.
+ const ear={id:'ear',our_sku:'SG-SET-2610-005',account_code:'SunnyGlow',updated_at:'2026-12-27',title:'耳模型',checkpoint:{}};
+ const earPrep={'基本必須属性不足':['item_dimensions'],'入力項目定義':{fields:[{key:'height_cm',type:'number',min:.01,label:'高さ（cm・実測）'}],dimensions:{thickness:1.5}}};
+ const earHost=document.createElement('section');document.body.append(earHost);await addConfirmation(earHost,ear,earPrep);
+ const height=earHost.querySelector('input[type=number]'),use=[...earHost.querySelectorAll('button')].find(b=>b.textContent.includes('高さと厚さが一致する場合'));
+ const n=calls.length;check(height.value===''&&use,'height remains blank until staff confirms');
+ use.click();check(height.value==='1.5'&&calls.length===n,'explicit confirmation only fills field');
+ earHost.remove();
+ const slipper={...ear,id:'slipper',our_sku:'SG-GEN-2611-808'};
+ const slipperHost=document.createElement('section');document.body.append(slipperHost);
+ await addConfirmation(slipperHost,slipper,{'基本必須属性不足':['footwear_size'],'入力項目定義':{fields:[],errors:{footwear_size:"属性'靴サイズ表記単位(国)'には期待値がありません。"}}});
+ check(slipperHost.innerText.includes('有効な選択肢がなく')&&slipperHost.innerText.includes('定義修正後に再チェック'),'missing choices guidance');
+ check(!slipperHost.querySelector('input')&&calls.length===n,'no fabricated footwear input or mutation');
+ slipperHost.remove();
  document.title='REVIEW_OK';document.body.textContent='Three stores: six actual DOM submissions, mocked RPC, passed';
  }catch(e){document.title='REVIEW_FAIL';document.body.textContent=e.stack;}})();
 """

@@ -2844,6 +2844,15 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
           }
         }
       }
+      if(!childReview&&d.key==='height_cm'&&input.type==='number'&&!input.value&&!(d.competitorCandidates||[]).length){
+        const thickness=Number(prep['入力項目定義']?.dimensions?.thickness);
+        if(Number.isFinite(thickness)&&thickness>0&&(!input.min||thickness>=Number(input.min))&&(!input.max||thickness<=Number(input.max))){
+          const note=node('p','商品資料に厚さ '+thickness+' cm の記載があります。実物の高さと厚さが一致する場合に限り使用してください。','muted');
+          const use=node('button','高さと厚さが一致する場合：'+thickness+' cm を入力');use.type='button';
+          use.onclick=()=>{input.value=String(thickness);input.dispatchEvent(new Event('input',{bubbles:true}));};
+          specs.append(note,use);
+        }
+      }
       const examplePicker=!choices&&addSpecExamplePicker(label,input,d,j.title||'',specInfo);
       const referenceCandidates=(d.competitorCandidates || []).filter(v=>typeof v==='string' && (!choices || choices.some(([value])=>value===v)));
       if(referenceCandidates.length&&!examplePicker){
