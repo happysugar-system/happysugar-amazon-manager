@@ -2378,14 +2378,14 @@ function sourceSpecInfo(j,source,prep={}) {
 }
 function addSpecificSpecGuidance(label,input,d) {
   if(input.type==='date'&&d.key==='deprecated_offering_start_date'){
-    const today=node('button','今日（すぐ販売開始）');today.type='button';
+    const today=node('button','今日（通常のFBA事前登録）');today.type='button';
     today.onclick=()=>{
       const parts=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
       const get=k=>parts.find(p=>p.type===k).value;
       input.value=get('year')+'-'+get('month')+'-'+get('day');
       input.dispatchEvent(new Event('input',{bubbles:true}));
     };
-    label.append(today,node('span','購入できるようにする日です。すぐ販売するなら今日、発売日が決まっている場合はその日を選択してください。','spec-choice-note'));
+    label.append(today,node('span','通常のFBA商品で発売日を指定しない場合は、ラクマートで未発注・Amazonに未納品でも「今日」で事前登録できます。納品予定日を1カ月先などと仮入力する必要はありません。実際に購入できる時期はAmazonの在庫・出品状態によります。予約販売や発売日指定がある商品は、確定した日付を選択してください。日付が未定なら確認してから再申請してください。','spec-choice-note'));
   }
   if(d.key==='gem_type'&&d.schemaCandidates?.includes('ジェムストーンなし'))label.append(node('span','実物に宝石が使われていなければ「ジェムストーンなし」を選択してください。石の仕様を作る必要はありません。','spec-choice-note'));
   if(d.key==='ink__base__value'&&d.enum?.includes('no_ink'))label.append(node('span','ビーズを貼る工作キットなど、インクを同梱しない商品は「インクなし」を選択してください。','spec-choice-note'));

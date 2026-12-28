@@ -419,7 +419,12 @@ test('offering date today button uses JST and only sets input after explicit cli
   vm.runInContext("addSpecificSpecGuidance(label,input,{key:'deprecated_offering_start_date'})",cx);
   assert.equal(input.value,'');assert.equal(label.children[0].type,'button');label.children[0].onclick();
   assert.equal(input.value,'2026-12-29');assert.equal(input.events,1);
-  assert.match(label.children[1].text,/購入できる/);
+  assert.match(label.children[0].text,/通常のFBA事前登録/);
+  assert.match(label.children[1].text,/未発注・Amazonに未納品/);
+  assert.match(label.children[1].text,/1カ月先などと仮入力する必要はありません/);
+  assert.match(label.children[1].text,/Amazonの在庫・出品状態/);
+  assert.match(label.children[1].text,/予約販売や発売日指定/);
+  assert.match(label.children[1].text,/日付が未定なら確認/);
   label.children=[];
   vm.runInContext("addSpecificSpecGuidance(label,{type:'select'},{key:'ink__base__value',enum:['no_ink','pigment']})",cx);
   assert.match(label.children[0].text,/インクなし/);assert.match(label.children[1].text,/顔料/);
