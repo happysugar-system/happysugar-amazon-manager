@@ -55,7 +55,8 @@ Deno.serve(async req=>{
   const cfg=parseSettings((await s.rest('hs_research_auto_settings?select=*&id=eq.1'))[0]);
   id=await s.rest('rpc/hs_research_auto_claim',{method:'POST',body:JSON.stringify({p_kind:kind})});
   if(!id)return reply({error:'limit',message:'自動検索が実行中、停止中、または本日の上限に達しました。'},429);
-  const terms=chooseTerms(cfg,kind);const {keywords,enabled,id:settingsId,...criteria}=cfg;
+  const history=await s.rest('hs_research_auto_runs?'+new URLSearchParams({select:'terms',id:'neq.'+id,terms:'neq.{}',order:'started_at.desc,id.desc',limit:'1'}));
+  const terms=chooseTerms(cfg,kind,new Date(),history?.[0]?.terms||[]);const {keywords,enabled,id:settingsId,...criteria}=cfg;
   await patch(s,id,{terms,criteria});
   let last=0;let upstream=0;let cacheHits=0;let errors=0;let stop=false;
   const summary:any={catalogItems:0,duplicate:0,rank:0,size:0,unknownSize:0,price:0,offers:0,unknownPrice:0,priceChecked:0};
