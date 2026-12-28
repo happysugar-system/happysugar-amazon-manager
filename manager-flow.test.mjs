@@ -410,3 +410,17 @@ test('image handoff includes current bullets and description, prioritizes BEAF, 
  const prompt=vm.runInContext('imgBatchPrompt(scope,"商品",[{target:"MAIN",source:"MAIN",existing:true}],{MAIN:"main.jpg"},null,null,copy)',ctx);
  assert.match(prompt,/純白背景・文字装飾なし/);assert.match(prompt,/実物の特徴/);
 });
+
+test('offering date today button uses JST and only sets input after explicit click',()=>{
+  const cx=vm.createContext({Intl,Date:class extends Date{constructor(){super('2026-12-28T15:05:00Z')}},Event:class{},node:(tag,text)=>({tag,text})});
+  vm.runInContext(slice('function addSpecificSpecGuidance(', 'function addSpecExamplePicker('),cx);
+  const label={children:[],append(...items){this.children.push(...items)}},input={type:'date',value:'',events:0,dispatchEvent(){this.events++}};
+  cx.label=label;cx.input=input;
+  vm.runInContext("addSpecificSpecGuidance(label,input,{key:'deprecated_offering_start_date'})",cx);
+  assert.equal(input.value,'');assert.equal(label.children[0].type,'button');label.children[0].onclick();
+  assert.equal(input.value,'2026-12-29');assert.equal(input.events,1);
+  assert.match(label.children[1].text,/購入できる/);
+  label.children=[];
+  vm.runInContext("addSpecificSpecGuidance(label,{type:'select'},{key:'ink__base__value',enum:['no_ink','pigment']})",cx);
+  assert.match(label.children[0].text,/インクなし/);assert.match(label.children[1].text,/顔料/);
+});

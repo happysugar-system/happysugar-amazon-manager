@@ -2376,6 +2376,21 @@ function sourceSpecInfo(j,source,prep={}) {
     '対象':fields['対象'],'カテゴリID':fields['カテゴリID'],'原材料・成分':fields['原材料・成分']||fields['成分']
   }:{})};
 }
+function addSpecificSpecGuidance(label,input,d) {
+  if(input.type==='date'&&d.key==='deprecated_offering_start_date'){
+    const today=node('button','今日（すぐ販売開始）');today.type='button';
+    today.onclick=()=>{
+      const parts=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+      const get=k=>parts.find(p=>p.type===k).value;
+      input.value=get('year')+'-'+get('month')+'-'+get('day');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    label.append(today,node('span','購入できるようにする日です。すぐ販売するなら今日、発売日が決まっている場合はその日を選択してください。','spec-choice-note'));
+  }
+  if(d.key==='gem_type'&&d.schemaCandidates?.includes('ジェムストーンなし'))label.append(node('span','実物に宝石が使われていなければ「ジェムストーンなし」を選択してください。石の仕様を作る必要はありません。','spec-choice-note'));
+  if(d.key==='ink__base__value'&&d.enum?.includes('no_ink'))label.append(node('span','ビーズを貼る工作キットなど、インクを同梱しない商品は「インクなし」を選択してください。','spec-choice-note'));
+  if(d.key==='ink__base__value'&&d.enum?.includes('pigment'))label.append(node('span','浸透印用顔料インクの場合は「顔料」を選択してください。','spec-choice-note'));
+}
 function addSpecExamplePicker(label,input,d,title,info) {
   if(input.type!=='text')return false;
   const examples=specInputExamples(d,title,info);
@@ -2638,13 +2653,14 @@ async function addVariationBatchConfirmation(parent,j,sourcePromise=competitorSo
           if(d.min!=null)input.min=d.min;
           if(/_(cm|g)$/.test(d.key))input.min=Math.max(.000001,Number(d.min)||0);
           if(d.max!=null)input.max=d.max;
+        }else if(d.format==='date'||d.key==='deprecated_offering_start_date'){input.type='date';
         }else{
           input.type='text';input.maxLength=d.maxLength??500;
           if(d.minLength!=null)input.minLength=d.minLength;
           if(d.pattern)try{new RegExp(d.pattern);input.pattern=d.pattern}catch{}
         }
         input.value=String(saved[d.key]??(d.key.endsWith('__unit')?d.value??'':''));
-        const label=node('label',specFieldLabel(d));label.append(input);section.append(label);
+        const label=node('label',specFieldLabel(d));label.append(input);section.append(label);addSpecificSpecGuidance(label,input,d);
         if(d.key.startsWith('variation_quantity_')){
           input.type='hidden';input.required=false;
           const method=node('select');method.required=true;
@@ -2832,6 +2848,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
         input.type = 'number'; input.step = d.type === 'integer' ? '1' : 'any';
         if (d.min != null) input.min = /^(length|width|height|depth|thickness)_cm$/.test(d.key) ? Math.max(.01,d.min) : d.min;
         if (d.max != null) input.max = d.max;
+      } else if(d.format==='date'||d.key==='deprecated_offering_start_date'){input.type='date';
       } else {
         input.type = 'text';
         if (d.minLength != null) input.minLength = d.minLength;
@@ -2844,6 +2861,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
       const label = node('label',specFieldLabel(d));
       label.append(input);
       specs.append(label);
+      addSpecificSpecGuidance(label,input,d);
       if (!childReview && knownDimension && !input.value && input.type==='number') {
         const title=String(j.title || '').normalize('NFKC');
         const names={length:'長さ|全長|奥行きではない長さ',width:'幅|横幅',height:'高さ',depth:'奥行き|奥行',thickness:'厚さ|厚み'};
