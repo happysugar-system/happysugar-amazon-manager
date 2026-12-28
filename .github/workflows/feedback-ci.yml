@@ -5,12 +5,14 @@ on:
       - 'feedback.html'
       - 'feedback.mjs'
       - 'feedback-browser.test.py'
+      - 'supabase/functions/team-feedback-chatwork/**'
       - '.github/workflows/feedback-ci.yml'
   pull_request:
     paths:
       - 'feedback.html'
       - 'feedback.mjs'
       - 'feedback-browser.test.py'
+      - 'supabase/functions/team-feedback-chatwork/**'
       - '.github/workflows/feedback-ci.yml'
 permissions:
   contents: read
@@ -21,5 +23,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node --check feedback.mjs
+      - run: node --test supabase/functions/team-feedback-chatwork/handler.test.mjs
       - run: pip install playwright==1.57.0
       - run: python feedback-browser.test.py

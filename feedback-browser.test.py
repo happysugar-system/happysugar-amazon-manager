@@ -7,6 +7,7 @@ const uid='10000000-0000-4000-8000-000000000001',profile={display_name:'テス�
 const tables={staff_profiles:[{...profile,user_id:uid}],team_feedback:[],team_feedback_comments:[],team_feedback_reactions:[]}; const files={};window.mock={tables,files,fail:false};
 class Q{constructor(t){this.t=t;this.filters=[];this.op='select';this.ret=false;}select(cols,opt){this.cols=cols;this.opt=opt;this.ret=true;return this}eq(k,v){this.filters.push(x=>x[k]===v);return this}in(k,v){this.filters.push(x=>v.includes(x[k]));return this}or(s){let x=s.split(',')[0].split('.ilike.')[1].replaceAll('*','');this.filters.push(r=>[r.title,r.body,r.sku].some(v=>v?.includes(x)));return this}order(){return this}range(a,b){this.from=a;this.to=b;return this}maybeSingle(){this.singleMode=true;return this}single(){this.singleMode=true;return this}insert(x){this.op='insert';this.payload=x;return this}delete(){this.op='delete';return this}update(x){this.op='update';this.payload=x;return this}then(resolve,reject){try{let rows=tables[this.t],selected=rows.filter(r=>this.filters.every(f=>f(r)));if(this.op==='insert'){if(window.mock.fail&&this.t==='team_feedback'){window.mock.fail=false;return resolve({error:{code:'test'}})}let item={created_at:new Date().toISOString(),updated_at:new Date().toISOString(),status:'new',resolution:'',id:crypto.randomUUID(),...this.payload};rows.push(item);selected=[item]}if(this.op==='delete'){tables[this.t]=rows.filter(r=>!selected.includes(r))}if(this.op==='update'){for(let row of selected)Object.assign(row,this.payload,{updated_at:new Date().toISOString()})}const count=selected.length;if(this.from!==undefined)selected=selected.slice(this.from,this.to+1);resolve({data:this.opt?.head?null:this.singleMode?selected[0]||null:selected,count,error:null})}catch(e){reject(e)}}}
 return {from:t=>new Q(t),rpc:async(name,args)=>{
+ if(name==='team_feedback_chatwork_delivery')return {data:window.mock.delivery||'not_queued'};
  if(name==='team_feedback_reopen_review'){
   window.mock.reworkCalls=(window.mock.reworkCalls||0)+1;
   if(window.mock.reworkError)return {error:{code:'42501'}};
@@ -38,13 +39,16 @@ with sync_playwright() as p:
  page.evaluate('window.mock.fail=true');page.locator('#send').click();expect(page.locator('#composeStatus')).to_contain_text('入力内容は残っています');expect(page.locator('#title')).to_have_value('画像改善テスト');page.locator('#send').click();expect(page.locator('#feed h2')).to_have_text('画像改善テスト');assert page.evaluate('Object.keys(window.mock.files).length')==1
  page.get_by_role('button',name='同じ症状・共感 0').click();expect(page.get_by_role('button',name='同じ症状・共感 1')).to_be_visible();page.get_by_role('button',name='詳細・コメント').click();expect(page.locator('#detailBody h2')).to_have_text('画像改善テスト');page.get_by_role('button',name='画像 1 を見る').click();expect(page.locator('#photoBody img')).to_be_visible();page.locator('[data-close=photo]').click()
  page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.mock.copied=text}}})")
- page.get_by_role('button',name='ポテトへの依頼文をコピー').click();expect(page.locator('.handoff-box .status')).to_have_text('コピーしました。')
- assert page.evaluate("window.mock.copied.includes(window.mock.tables.team_feedback[0].id)")
+ expect(page.get_by_role('button',name='ポテトへの依頼文をコピー')).to_have_count(0)
  page.locator('#commentInput').fill('追加情報です');page.get_by_role('button',name='コメントを送る').click();expect(page.get_by_text('追加情報です',exact=True)).to_be_visible();page.locator('#adminState').select_option('verify');page.locator('#adminNote').fill('修正しました');page.get_by_role('button',name='対応状況を保存').click()
  expect(page.locator('#detailBody .pill.verify')).to_be_visible()
- page.get_by_role('button',name='Chatwork確認文をコピー').click();expect(page.locator('.handoff-box .status')).to_have_text('コピーしました。')
+ page.get_by_role('button',name='Chatwork確認文をコピー').click();expect(page.locator('.handoff-box .status').last).to_have_text('コピーしました。')
  assert page.evaluate("window.mock.copied.includes('確認OK') && window.mock.copied.includes('再修正依頼')")
  expect(page.get_by_role('link',name='Chatworkグループを開く')).to_have_attribute('href','https://www.chatwork.com/#!rid392831340')
+ page.evaluate("window.mock.delivery='sent'")
+ page.locator('[data-close=detail]').click();page.get_by_role('button',name='詳細・コメント').click()
+ expect(page.locator('.handoff-box .status').first).to_have_text('Chatworkへ確認依頼を送信済み')
+ expect(page.get_by_role('button',name='Chatwork確認文をコピー')).to_be_hidden()
  page.locator('#adminState').select_option('done');page.locator('#adminNote').fill('修正しました');page.get_by_role('button',name='対応状況を保存').click();expect(page.locator('#detailBody .pill.done')).to_have_text('改善完了');page.locator('[data-close=detail]').click();page.locator('[data-view=done]').click();expect(page.locator('#feed h2')).to_have_text('画像改善テスト');expect(page.locator('#done')).to_have_text('1');page.locator('#search').fill('該当なし');expect(page.locator('#feed .empty')).to_be_visible();assert not errors,errors
  # Product detail launch: auto-open, exact context, no auto-submit, all stores.
  for store in ['HAPPYSUGAR','Akaaka','SunnyGlow']:
