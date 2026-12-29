@@ -55,4 +55,9 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  assert.match($('message').textContent,/販売予定価格を入力/);assert.match($('calcEmpty').textContent,/未計算/);
  $('f_price').input('1600');await $('quickCalculate').onclick();assert.match($('profitTarget').textContent,/35%達成/);
  $('f_asin').input('B012345680');assert.equal($('f_price').value,'');assert.match($('calcEmpty').textContent,/未計算/);
+ context.savedVariant={...r,id:'variant',owner_id:'test',status:'draft',rank:12,reviews:9,monthly_sales:80,research_details:{...r.research_details,type:'variation',variation_group:'12345678-1234-1234-1234-123456789abc',keepa_market:null,parts:[{...r.research_details.parts[0],color:'黒',size:'M'}]}};
+ vm.runInContext('edit(savedVariant)',context);$('actions').children.find(b=>b.textContent==='＋ 同じバリエーションを追加').onclick();
+ assert.equal($('f_asin').value,r.asin);assert.equal($('f_rank').value,'12');
+ $('f_asin').input('B012345681');assert.equal($('f_rank').value,'');assert.equal($('f_reviews').value,'');assert.equal($('f_monthly_sales').value,'');assert.equal($('f_price').value,'');assert.equal($('f_fba').value,'');
+
 });
