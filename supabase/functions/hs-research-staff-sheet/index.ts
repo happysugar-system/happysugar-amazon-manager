@@ -1,4 +1,4 @@
-import {BOOKS,TAB,bookFor,headerMap,plan} from './model.mjs';
+import {BOOKS,TAB,bookFor,headerMap,plan,IMAGE_HEADER,imageFormula} from './model.mjs';
 const headers={'Access-Control-Allow-Origin':'https://happysugar-system.github.io','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers});
 const env=(k:string)=>{const v=Deno.env.get(k);if(!v)throw Error('configuration');return v};
@@ -37,7 +37,7 @@ Deno.serve(async req=>{
  const ds=await rest('hs_research_dispatch?'+new URLSearchParams({select:'candidate_id,status,our_sku,jan,parent_sku,sheet_components,staff_sheet_synced_at',candidate_id:'in.('+ids.join(',')+')'}));
  if(ds.length!==rows.length||ds.some((d:any)=>d.status!=='complete'))return reply({status:'not_submitted'});
  if(ds.every((d:any)=>d.staff_sheet_synced_at))return reply({status:'synced'});
- const records=rows.map((c:any)=>({c,d:ds.find((d:any)=>d.candidate_id===c.id)}));if(records.some((r:any)=>!Array.isArray(r.d.sheet_components)))return reply({status:'allocation_missing'});
+ const records=rows.map((c:any)=>({c,d:ds.find((d:any)=>d.candidate_id===c.id),image:c.research_details?.competitor_image}));if(records.some((r:any)=>!Array.isArray(r.d.sheet_components)))return reply({status:'allocation_missing'});
  const key=env('SUPABASE_SERVICE_ROLE_KEY'),sh={apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'};
  const rpc=(name:string,data:unknown)=>json(base+'/rest/v1/rpc/'+name,{method:'POST',headers:sh,body:JSON.stringify(data)});
  const claim=crypto.randomUUID(),store=row.store;
@@ -46,14 +46,29 @@ Deno.serve(async req=>{
  const tk=await token(),g=(path:string,init:RequestInit={})=>json('https://sheets.googleapis.com/v4/spreadsheets'+path,{...init,headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'}});
  const gp=await grid(g,b);if(gp.rowCount>5000||gp.columnCount>100)return reply({status:'check'});
  const data=await g('/'+b.id+'/values/'+encodeURIComponent(range('A1:'+col(gp.columnCount-1)+gp.rowCount))+'?valueRenderOption=FORMULA');
- let p;try{p=plan(data.values||[],records)}catch(e){return reply({status:'check',message:(e as Error).message})}
+ // Reuse the existing item cache only; no extra Amazon or Keepa calls.
+ for(const rec of records)if(!imageFormula(rec.c,rec.image)){
+  try{const ck=JSON.stringify([String(rec.c.store).toUpperCase(),'item',rec.c.asin]);const cached=(await json(base+'/rest/v1/hs_research_amazon_cache?'+new URLSearchParams({select:'payload',cache_key:'eq.'+ck,expires_at:'gt.'+new Date().toISOString(),limit:'1'}),{headers:sh}))[0]?.payload?.items?.[0];if(cached?.asin===rec.c.asin)rec.image={asin:cached.asin,url:cached.image}}catch{/* image is optional; do not fail submission */}
+ }
+ const values=data.values||[],header=values[0]||[];let imageColumn=header.indexOf(IMAGE_HEADER);
+ const addImageColumn=imageColumn<0&&records.some(r=>imageFormula(r.c,r.image));
+ if(addImageColumn){imageColumn=gp.columnCount;header[imageColumn]=IMAGE_HEADER;}
+ 
+ let p;try{p=plan(values,records)}catch(e){return reply({status:'check',message:(e as Error).message})}
  const requests:any[]=[];
+ if(addImageColumn){
+  requests.push({appendDimension:{sheetId:b.sheet,dimension:'COLUMNS',length:1}});
+  requests.push({updateCells:{start:{sheetId:b.sheet,rowIndex:0,columnIndex:imageColumn},rows:[{values:[{userEnteredValue:{stringValue:IMAGE_HEADER}}]}],fields:'userEnteredValue'}});
+  requests.push({updateDimensionProperties:{range:{sheetId:b.sheet,dimension:'COLUMNS',startIndex:imageColumn,endIndex:imageColumn+1},properties:{pixelSize:110},fields:'pixelSize'}});
+ }
+ 
  if(p.last>gp.rowCount)requests.push({appendDimension:{sheetId:b.sheet,dimension:'ROWS',length:p.last-gp.rowCount}});
  // Sparse literal writes: never touch existing formula columns, checkbox, or unrelated cells.
- for(const r of p.writes)for(const c of r.cells)requests.push({updateCells:{start:{sheetId:b.sheet,rowIndex:r.row-1,columnIndex:c.column},rows:[{values:[{userEnteredValue:safe(c.value)}]}],fields:'userEnteredValue'}});
+ for(const r of p.writes)for(const c of r.cells)requests.push({updateCells:{start:{sheetId:b.sheet,rowIndex:r.row-1,columnIndex:c.column},rows:[{values:[{userEnteredValue:c.formula?{formulaValue:c.value}:safe(c.value)}]}],fields:'userEnteredValue'}});
+ for(const r of p.writes)if(r.cells.some(c=>c.formula))requests.push({updateDimensionProperties:{range:{sheetId:b.sheet,dimension:'ROWS',startIndex:r.row-1,endIndex:r.row},properties:{pixelSize:100},fields:'pixelSize'}});
  if(requests.length)await g('/'+b.id+':batchUpdate',{method:'POST',body:JSON.stringify({requests})});
  // Verify every submitted row using stable markers and SKU. A retry never triggers the master / image route.
- const check=await g('/'+b.id+'/values/'+encodeURIComponent(range('A1:'+col(gp.columnCount-1)+Math.max(gp.rowCount,p.last)))+'?valueRenderOption=FORMULA');
+ const check=await g('/'+b.id+'/values/'+encodeURIComponent(range('A1:'+col(gp.columnCount-1+(addImageColumn?1:0))+Math.max(gp.rowCount,p.last)))+'?valueRenderOption=FORMULA');
  const replay=plan(check.values||[],records);if(replay.writes.length||p.writes.some(r=>r.cells.some(c=>String(check.values?.[r.row-1]?.[c.column]??'')!==String(c.value))))return reply({status:'check',message:'readback'});
  const patch=await fetch(base+'/rest/v1/hs_research_dispatch?candidate_id=in.('+ids.join(',')+')',{method:'PATCH',headers:{...sh,Prefer:'return=minimal'},body:JSON.stringify({staff_sheet_synced_at:new Date().toISOString(),staff_sheet_message:'スタッフブック同期完了'}),redirect:'error',signal:AbortSignal.timeout(10000)});
  if(!patch.ok)return reply({status:'retry'});
