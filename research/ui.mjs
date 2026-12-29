@@ -5,7 +5,7 @@ import {initAuto} from './auto.mjs?v=20261229-store-hints1';
 const $=id=>document.getElementById(id), demo=new URLSearchParams(location.search).get('demo')==='1';
 const columns='id,owner_id,store,title,asin,supplier_url,keyword,notes,differentiation,price,cost,fee_rate,fba,ad_rate,other,rank,reviews,monthly_sales,evidence,status,updated_at,research_details,hs_research_dispatch(status,our_sku,jan,message,parent_sku,staff_sheet_synced_at,staff_sheet_message)';
 const types=[['store','店舗','select'],['title','商品名','text'],['asin','競合ASIN / Amazon商品URL','text'],['keyword','検索キーワード','text'],['supplier_url','中国仕入れ先URL','url'],['rank','ランキング','number'],['reviews','レビュー・評価件数','number'],['monthly_sales','過去1か月購入数の目安（任意）','number'],['evidence','市場データの取得元・確認日','text'],['price','販売予定価格（円）','number'],['cost','輸入原価見積り（円）','number'],['fee_rate','販売手数料率（%・手動試算）','number'],['fba','FBA手数料（円）','number'],['ad_rate','広告費率（%）','number'],['other','その他費用（円）','number'],['differentiation','差別化・レビューの改善点','textarea'],['notes','商品仕様・サイズ・数量・画像指示メモ','textarea']];
-let keepaMarket=null;let feeQuote=null,dirty=false,quickMode=false,quickMarket=null;function markDirty(){dirty=true;updateSubmitControl()}let assignedStore=null;let db,user,admin=false,items=[],selected=null,page=0,hasNext=false,working=false,allDemo=[];
+let variantSession=null;let keepaMarket=null;let feeQuote=null,dirty=false,quickMode=false,quickMarket=null;function markDirty(){dirty=true;updateSubmitControl()}let assignedStore=null;let db,user,admin=false,items=[],selected=null,page=0,hasNext=false,working=false,allDemo=[];
 const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n};
 let sellers=null;function tab(value){const key=value===true?'Hints':value===false?'Work':value;for(const [k,pane] of [['Work','workPane'],['History','historyPane'],['Hints','hintsPane'],['Sellers','sellerPane']]){$(pane).hidden=k!==key;$('tab'+k).classList.toggle('primary',k===key);$('tab'+k).setAttribute('aria-selected',String(k===key))}if(key==='Sellers')sellers?.open()}
 $('tabWork').onclick=()=>tab(false);$('tabHistory').onclick=()=>tab('History');$('tabHints').onclick=()=>tab(true);$('tabSellers').onclick=()=>tab('Sellers');
@@ -97,20 +97,20 @@ function calculate(){
    for(const [id,v] of Object.entries(out))$(id).textContent=v;
  }
  $('finalProfit').textContent=p?'最終確認：推定輸入原価 '+money(r.cost)+' ／ 概算粗利 '+money(p.gross)+'（'+p.margin.toFixed(1)+'%・広告費差引前）':'最終確認：利益率未計算';
- updateSubmitControl();
+ updateSubmitControl();renderVariantList();
 } 
 function updateSubmitControl(){
  const b=$('submitDirect'),help=$('submissionHelp');if(!b||!help)return;
  const variation=$('productType').value==='variation',editable=!selected||(!dispatch(selected)&&selected.owner_id===user?.id&&selected.status==='draft');
- b.hidden=!editable;b.disabled=demo||!editable||(variation&&(!selected||dirty||selected.research_details?.type!=='variation'));
- b.textContent=variation?'バリエーションをまとめて正式提出':'正式提出する';
- help.textContent=variation?'各色・サイズを下書きに保存し、2～4種類そろったらまとめて正式提出できます。':'正式提出：自動保存してSKU・JANを発番し、商品マスター・画像外注・スタッフブックに連携します。下書き保存だけでは発番・連携しません。';
+ b.hidden=!editable;b.disabled=demo||!editable;
+ b.textContent='正式提出する';
+ help.textContent=variation?'2～4種類の色・サイズを追加し、正式提出を1回押してください。下書き保存は全種類をまとめて保存します。':'正式提出：自動保存してSKU・JANを発番し、商品マスター・画像外注・スタッフブックに連携します。下書き保存だけでは発番・連携しません。';
 
 }
 function setQuick(on){quickMode=on;$('quickEntry').hidden=!on;$('quickNextRow').hidden=!on;$('detailEntry').hidden=on}
 function quickTypeDisplay(){
  const type=$('quickType').value, set=type==='set';
- $('quickTypeHelp').textContent=set?'同じ商品を複数個セットにするなら数量を入力。違う商品を組み合わせるなら構成品を追加してください。':type==='variation'?'まず1種類分の単価・数量で計算します。詳細入力・下書き保存後に別の色やサイズを追加してまとめて提出できます。':'中国での1個あたりの単価を入力してください。';
+ $('quickTypeHelp').textContent=set?'同じ商品を複数個セットにするなら数量を入力。違う商品を組み合わせるなら構成品を追加してください。':type==='variation'?'まず1種類分の単価・数量で計算します。詳細入力で色・サイズを追加し、まとめて正式提出できます。':'中国での1個あたりの単価を入力してください。';
  $('quickFirstHeading').hidden=!set;$('quickAddPart').hidden=!set;$('quickAddPart').disabled=$('quickExtraParts').children.length>=29;
  for(const [i,row] of [...$('quickExtraParts').children].entries())row.heading.textContent='構成品 '+(i+2);
 }
@@ -165,10 +165,10 @@ function showVariation(){
  $('variationInfo').hidden=!variation;if(variation&&!$('variationGroup').value)$('variationGroup').value=crypto.randomUUID();
  $('variationWarning').hidden=!variation||parts.length<=1;
  $('addComponent').hidden=variation;
- $('typeHelp').textContent=type==='set'?'同じ商品を複数個で売るときは構成数量を入力。異なる商品を組み合わせるときだけ構成品を追加します。':variation?'1種類（1 SKU）ずつ仕入れ情報を入力します。':'販売する商品1個分の仕入れ情報を入力します。工場が1セットで販売しているものは構成数量1です。';
+ $('typeHelp').textContent=type==='set'?'同じ商品を複数個で売るときは構成数量を入力。異なる商品を組み合わせるときだけ構成品を追加します。':variation?'選択中の色・サイズの仕入れ情報を入力します。':'販売する商品1個分の仕入れ情報を入力します。工場が1セットで販売しているものは構成数量1です。';
  for(let i=0;i<parts.length;i++){const c=parts[i];c.firstElementChild.textContent=variation?'今回登録する色・サイズ':type==='set'?'構成品 '+(i+1):'仕入れ商品 '+(i+1);if(c.partRole&&!c.keepRole&&!c.partRole.disabled)c.partRole.value=i===0?'本体':'付属';const key=c.querySelector('[data-part="set_key"]');if(key&&!key.value)key.placeholder=type==='set'||variation&&Number(c.querySelector('[data-part="quantity"]').value)>1?'セットSKU採番時に自動設定':'単品は入力不要';c.syncOptions?.()}
 }
-$('productType').addEventListener('change',()=>{showVariation();if($('productType').value==='variation'&&$('components').children.length!==1)refreshPartCost();markDirty();calculate()});
+$('productType').addEventListener('change',()=>{if($('productType').value!=='variation'&&variantSession?.entries.length===1&&!variantSession.entries[0].saved)variantSession=null;showVariation();if($('productType').value==='variation'&&$('components').children.length!==1)refreshPartCost();markDirty();calculate()});
 function showKeepa(){const n=$('keepaMarketStatus');if(n)n.textContent=keepaMarket?(keepaMarket.ratingCount!=null?'Keepa 評価件数 '+keepaMarket.ratingCount+'件':'Keepa 評価件数未取得')+' ／ '+(keepaMarket.monthlySoldLowerBound!=null?'過去1か月 '+keepaMarket.monthlySoldLowerBound+'点以上（下限）':'月間購入表示なし'):'Keepaデータ：未取得（手入力可）'}
 function applyKeepa(row,fetchedAt){if(!row||row.asin!==asinOf($('f_asin').value))return;keepaMarket={...row,fetchedAt};if(row.ratingCount!=null&&!$('f_reviews').value)$('f_reviews').value=row.ratingCount;if(row.monthlySoldLowerBound!=null&&!$('f_monthly_sales').value)$('f_monthly_sales').value=row.monthlySoldLowerBound;showKeepa();$('f_evidence').value+=' ／ Keepa '+fetchedAt+'（評価件数 '+(row.ratingCount??'未取得')+'・月間購入表示 '+(row.monthlySoldLowerBound!=null?row.monthlySoldLowerBound+'点以上':'未取得')+'）';}
 async function supplementKeepa(asin){if(demo)return;try{const {data,error}=await db.functions.invoke('hs-research-keepa',{body:{asin}});if(error||!data?.data){$('keepaMarketStatus').textContent=data?.status==='limit'?'Keepa本日の上限・間隔に到達（手入力可）':'Keepa未取得（手入力可）';return}applyKeepa(data.data,data.fetchedAt)}catch{$('keepaMarketStatus').textContent='Keepa未取得（手入力可）'}}
@@ -176,28 +176,10 @@ const dispatch=r=>Array.isArray(r?.hs_research_dispatch)?r.hs_research_dispatch[
 async function syncResearchSheet(id){
  try{const {data,error}=await db.functions.invoke('hs-research-staff-sheet',{body:{id}});return !error&&data?.status==='synced'}catch{return false}
 }
-function edit(r=null){selected=r;tab(false);dirty=false;$('editorTitle').textContent=r?r.title:'候補を追加';const sent=dispatch(r),editable=!r||(!sent&&r.owner_id===user.id&&r.status==='draft');for(const [k] of types){const f=$('f_'+k);f.value=r?.[k]??(k==='store'?(assignedStore||stores[0]):['ad_rate','other'].includes(k)?0:'');f.disabled=!editable||(k==='store'&&!!assignedStore)}fillDetails(r?.research_details||{},editable);if(sent?.our_sku&&/-SET-/.test(sent.our_sku))for(const c of $('components').children){const key=c.querySelector('[data-part="set_key"]');if(key&&!key.value)key.value=sent.our_sku}if(r?.supplier_url&&!$('components').firstElementChild.querySelector('[data-part="supplier_url"]').value)$('components').firstElementChild.querySelector('[data-part="supplier_url"]').value=r.supplier_url;quickMarket=null;$('quickType').value='single';$('quickExtraParts').replaceChildren();quickTypeDisplay();$('quickUnit').value='';$('quickQuantity').value=1;$('quickMultiplier').value=30;$('quickTitle').hidden=true;$('quickTitle').textContent='';$('quickCost').textContent='推定輸入原価：未計算';setQuick(!r);$('save').hidden=!editable;$('dupResult').textContent='';$('actions').replaceChildren();if(sent){$('actions').append(el('p',(sent.status==='complete'?'提出済み：':'提出処理確認中：')+(sent.our_sku||'')+' '+(sent.jan||'')+(sent.parent_sku?' ／ 親SKU '+sent.parent_sku:'')+' '+sent.message,'notice'));if(sent.status==='complete'){$('actions').append(el('p',sent.staff_sheet_synced_at?'スタッフブック：同期完了':'スタッフブック：同期未確認','notice'));if(!sent.staff_sheet_synced_at&&r.owner_id===user.id&&!demo){const retry=el('button','スタッフブックに再同期');retry.type='button';retry.onclick=()=>run(async()=>{const ok=await syncResearchSheet(r.id);await load();edit(items.find(x=>x.id===r.id)||r);message(ok?'スタッフブックへの同期完了':'同期できませんでした。商品マスター・画像外注は再提出しないでください。')});$('actions').append(retry)}}}else if(r&&r.status==='draft'&&r.owner_id===user.id&&r.research_details?.type&&r.research_details.type!=='variation'){}else if(r)for(const s of nextActions(r.status,admin,r.owner_id===user.id)){const b=el('button',s==='draft'?'リサーチに戻す':s==='review'?(r.research_details?.type==='variation'?'個別承認申請（従来の方法）':'承認申請'):s==='approved'?'仕入れ承認':'見送り',s==='approved'?'primary':'');b.type='button';b.onclick=()=>run(async()=>{if(s==='rejected'&&!demo){await outcome(r,'rejected');return}if(!confirm(labels[s]+'に変更しますか？'))return;if(demo){const a=allDemo.find(x=>x.id===r.id);a.status=s;a.updated_at=new Date().toISOString()}else{const {data,error}=await db.from('hs_research_candidates').update({status:s}).eq('id',r.id).eq('status',r.status).select(columns).maybeSingle();if(error||!data)throw new Error('変更できませんでした。最新の状態を確認してください。')}await load();edit(items.find(x=>x.id===r.id)||null);message('進捗を更新しました。');});$('actions').append(b)}
-if(!sent&&r?.status==='draft'&&r?.research_details?.type==='variation'&&r.owner_id===user.id&&r.research_details.variation_group){const b=el('button','＋ 同じバリエーションを追加');b.type='button';b.onclick=()=>{if(dirty&&!confirm('編集中の内容を破棄しますか？'))return;const d=r.research_details;edit();for(const k of ['store','title','asin','price','fee_rate','fba','other','ad_rate','rank','reviews','monthly_sales','evidence','notes','differentiation'])$('f_'+k).value=r[k]??'';setQuick(false);fillDetails({...d,parts:[{...d.parts[0],color:'',size:'',color2:'',size2:'',additional_suppliers:additionalSuppliers(d.parts[0]).map(row=>({...row,color:'',size:''})),image_reference_color:'',image_reference_size:''}]});quickMarket={key:r.store+'|'+(r.asin||''),startedAt:0};refreshPartCost();markDirty();calculate();$('detail').scrollIntoView({behavior:'smooth',block:'start'});message('次の色・サイズの候補です。同じ競合ASIN・価格を引き継ぎました。必要なら変更し、各URLの色・サイズを確認してください。')};$('actions').append(b)}
-$('submitDirect').onclick=()=>run(submitSingle);
-if(!sent&&r?.status==='draft'&&r.owner_id===user.id&&r.research_details?.type==='variation'&&r.research_details.variation_group){
- const b=$('submitDirect');
- b.onclick=()=>run(async()=>{
-  if($('productType').value!=='variation')return submitSingle();
-  if(dirty||selected?.id!==r.id)throw Error('変更を下書き保存してから提出してください。');
-  const group=r.research_details.variation_group;
-  const {data,error}=await db.from('hs_research_candidates').select('id,updated_at,status,title,asin,research_details,hs_research_dispatch(status)').eq('owner_id',user.id).eq('store',r.store).eq('research_details->>type','variation').eq('research_details->>variation_group',group).order('created_at').order('id').limit(5);
-  if(error)throw Error('グループの読み込みに失敗しました。');
-  if(data.length<2||data.length>4)throw Error('同じグループに2～4種類の候補を保存してください。');
-  const linkError=data.map(x=>supplierLinkError(x.research_details.parts)).find(Boolean);if(linkError)throw Error(linkError);
-  if(data.some(x=>x.status!=='draft'||dispatch(x)))throw Error('提出済み・承認申請中の候補があるため、一括提出できません。');
-  const names=data.map((x,i)=>{const p=x.research_details.parts[0]||{};return (i===0?'親画像：':'追加：')+[p.color,p.size].filter(Boolean).join(' / ')+'（'+p.quantity+'個組）'});
-  if(!confirm('以下の'+data.length+'種類をスタッフブック・商品マスター・画像外注へ一括提出しますか？\n'+names.join('\n')+'\nSKU・JANが発番されます。'))return;
-  let err;try{const {data:result,error:e}=await db.functions.invoke('hs-research-submit-variation',{body:{group,store:r.store,members:data.map(x=>({id:x.id,updated_at:x.updated_at}))}});if(e){let info;try{info=await e.context?.json()}catch{};err=info?.message||'提出結果を確認してください。再送しないでください。'}else if(result?.status!=='complete')err='提出結果を確認してください。再送しないでください。';}catch{err='提出結果を確認してください。再送しないでください。'}
-  const synced=!err&&await syncResearchSheet(r.id);await load();edit(items.find(x=>x.id===r.id)||null);if(err)throw Error(err);message(synced?'バリエーションを4つの連携先へまとめて提出しました。':'バリエーション提出完了。スタッフブックは同期未確認です。詳細から再同期できます。');
- });
-}
+function edit(r=null){variantSession=null;selected=r;tab(false);dirty=false;$('editorTitle').textContent=r?r.title:'候補を追加';const sent=dispatch(r),editable=!r||(!sent&&r.owner_id===user.id&&r.status==='draft');for(const [k] of types){const f=$('f_'+k);f.value=r?.[k]??(k==='store'?(assignedStore||stores[0]):['ad_rate','other'].includes(k)?0:'');f.disabled=!editable||(k==='store'&&!!assignedStore)}fillDetails(r?.research_details||{},editable);if(sent?.our_sku&&/-SET-/.test(sent.our_sku))for(const c of $('components').children){const key=c.querySelector('[data-part="set_key"]');if(key&&!key.value)key.value=sent.our_sku}if(r?.supplier_url&&!$('components').firstElementChild.querySelector('[data-part="supplier_url"]').value)$('components').firstElementChild.querySelector('[data-part="supplier_url"]').value=r.supplier_url;quickMarket=null;$('quickType').value='single';$('quickExtraParts').replaceChildren();quickTypeDisplay();$('quickUnit').value='';$('quickQuantity').value=1;$('quickMultiplier').value=30;$('quickTitle').hidden=true;$('quickTitle').textContent='';$('quickCost').textContent='推定輸入原価：未計算';setQuick(!r);$('save').hidden=!editable;$('dupResult').textContent='';$('actions').replaceChildren();if(sent){$('actions').append(el('p',(sent.status==='complete'?'提出済み：':'提出処理確認中：')+(sent.our_sku||'')+' '+(sent.jan||'')+(sent.parent_sku?' ／ 親SKU '+sent.parent_sku:'')+' '+sent.message,'notice'));if(sent.status==='complete'){$('actions').append(el('p',sent.staff_sheet_synced_at?'スタッフブック：同期完了':'スタッフブック：同期未確認','notice'));if(!sent.staff_sheet_synced_at&&r.owner_id===user.id&&!demo){const retry=el('button','スタッフブックに再同期');retry.type='button';retry.onclick=()=>run(async()=>{const ok=await syncResearchSheet(r.id);await load();edit(items.find(x=>x.id===r.id)||r);message(ok?'スタッフブックへの同期完了':'同期できませんでした。商品マスター・画像外注は再提出しないでください。')});$('actions').append(retry)}}}else if(r&&r.status==='draft'&&r.owner_id===user.id&&r.research_details?.type&&r.research_details.type!=='variation'){}else if(r)for(const s of nextActions(r.status,admin,r.owner_id===user.id)){const b=el('button',s==='draft'?'リサーチに戻す':s==='review'?(r.research_details?.type==='variation'?'個別承認申請（従来の方法）':'承認申請'):s==='approved'?'仕入れ承認':'見送り',s==='approved'?'primary':'');b.type='button';b.onclick=()=>run(async()=>{if(s==='rejected'&&!demo){await outcome(r,'rejected');return}if(!confirm(labels[s]+'に変更しますか？'))return;if(demo){const a=allDemo.find(x=>x.id===r.id);a.status=s;a.updated_at=new Date().toISOString()}else{const {data,error}=await db.from('hs_research_candidates').update({status:s}).eq('id',r.id).eq('status',r.status).select(columns).maybeSingle();if(error||!data)throw new Error('変更できませんでした。最新の状態を確認してください。')}await load();edit(items.find(x=>x.id===r.id)||null);message('進捗を更新しました。');});$('actions').append(b)}
+$('submitDirect').onclick=()=>run(()=>$('productType').value==='variation'?submitVariation():submitSingle());
 if(admin&&sent){for(const [value,label] of [['accepted','採用を記録'],['rejected','却下理由を記録']]){const b=el('button',label);b.type='button';b.onclick=()=>run(()=>outcome(r,value));$('actions').append(b)}}calculate()}
-function render(){const stats=$('stats');stats.replaceChildren();for(const [k,label] of Object.entries(labels)){let a=el('div',undefined,'summary');a.append(el('span',label),el('strong',items.filter(x=>x.status===k&&!dispatch(x)).length));stats.append(a)}$('list').replaceChildren();if(!items.length)$('list').append(el('p','候補がありません。新しい商品を追加してください。','muted'));for(const r of items){const a=el('article',undefined,'candidate'),tag=el('span',dispatch(r)?(dispatch(r).status==='complete'?'提出済み':'提出結果確認中'):labels[r.status],'tag'),h=el('h3',r.title),p=profit(r),meta=el('p',r.store+' ／ '+(dispatch(r)?.our_sku||r.asin||'ASIN未設定')+' ／ '+(p?'概算粗利 '+p.margin.toFixed(1)+'%':'利益未計算'),'muted'),b=el('button','詳細・編集');b.onclick=()=>{if(dirty&&!confirm('編集中の内容を閉じて保存済みの商品を開きますか？'))return;edit(r);$('detail').scrollIntoView({behavior:'smooth',block:'start'})};a.append(tag,h,meta,b);if(r.asin){const link=el('a',' Amazonで確認');link.href='https://www.amazon.co.jp/dp/'+r.asin;link.target='_blank';link.rel='noopener noreferrer';a.append(link)}$('list').append(a)}$('page').textContent=(page+1)+'ページ（上の件数は表示中の候補）';$('prev').disabled=page===0;$('next').disabled=!hasNext}
+function render(){const stats=$('stats');stats.replaceChildren();for(const [k,label] of Object.entries(labels)){let a=el('div',undefined,'summary');a.append(el('span',label),el('strong',items.filter(x=>x.status===k&&!dispatch(x)).length));stats.append(a)}$('list').replaceChildren();if(!items.length)$('list').append(el('p','候補がありません。新しい商品を追加してください。','muted'));for(const r of items){const a=el('article',undefined,'candidate'),tag=el('span',dispatch(r)?(dispatch(r).status==='complete'?'提出済み':'提出結果確認中'):labels[r.status],'tag'),h=el('h3',r.title),p=profit(r),meta=el('p',r.store+' ／ '+(dispatch(r)?.our_sku||r.asin||'ASIN未設定')+' ／ '+(p?'概算粗利 '+p.margin.toFixed(1)+'%':'利益未計算'),'muted'),b=el('button','詳細・編集');b.onclick=()=>{if(dirty&&!confirm('編集中の内容を閉じて保存済みの商品を開きますか？'))return;edit(r);if(!dispatch(r)&&r.owner_id===user.id&&r.status==='draft'&&r.research_details?.type==='variation')void run(ensureVariantSession);$('detail').scrollIntoView({behavior:'smooth',block:'start'})};a.append(tag,h,meta,b);if(r.asin){const link=el('a',' Amazonで確認');link.href='https://www.amazon.co.jp/dp/'+r.asin;link.target='_blank';link.rel='noopener noreferrer';a.append(link)}$('list').append(a)}$('page').textContent=(page+1)+'ページ（上の件数は表示中の候補）';$('prev').disabled=page===0;$('next').disabled=!hasNext}
 async function load(){const store=$('storeFilter').value,status=$('statusFilter').value,search=$('search').value.trim().slice(0,100);if(demo){const matched=allDemo.filter(r=>(!store||r.store===store)&&(!status||r.status===status)&&(!search||[r.title,r.asin,r.keyword,dispatch(r)?.our_sku,dispatch(r)?.parent_sku].some(v=>String(v||'').toLowerCase().includes(search.toLowerCase())))).sort((a,b)=>b.updated_at.localeCompare(a.updated_at));items=matched.slice(page*25,page*25+26)}else{let q=db.from('hs_research_candidates').select(columns).order('updated_at',{ascending:false}).order('id').range(page*25,page*25+25);if(store)q=q.eq('store',store);if(status)q=q.eq('status',status);if(/^[A-Z0-9]+-(?:GEN|SET|VAR)-[0-9]{4}-[0-9]+$/i.test(search)){const sku=search.toUpperCase();const {data:d,error:e}=await db.from('hs_research_dispatch').select('candidate_id').or('our_sku.eq.'+sku+',parent_sku.eq.'+sku).limit(30);if(e)throw Error('SKU照合に失敗しました。');q=q.in('id',d.length?d.map(x=>x.candidate_id):['00000000-0000-0000-0000-000000000000'])}else if(search){const safe=search.replace(/[,%_()"'\\]/g,' ').trim();if(safe)q=q.or('title.ilike.%'+safe+'%,asin.ilike.%'+safe+'%,keyword.ilike.%'+safe+'%')}const {data,error}=await q;if(error)throw new Error('読み込みに失敗しました。リサーチ用データベースの設定を確認してください。');items=data}hasNext=items.length>25;items=items.slice(0,25);render()}
 async function run(fn){if(working)return;working=true;$('busy').firstElementChild.textContent='処理中… しばらくお待ちください';$('busy').hidden=false;message();try{await fn()}catch(e){message(e.message||'通信エラー')}finally{working=false;$('busy').hidden=true}}
 $('new').onclick=$('quickNew').onclick=()=>{if(dirty&&!confirm('編集中の内容を閉じて新しい商品を入力しますか？'))return;edit();$('detail').scrollIntoView({behavior:'smooth',block:'start'})};
@@ -223,6 +205,121 @@ async function persistDraft(r){
  if(error?.code==='23505')throw Error('同じASINの候補はすでに確保されています。');
  if(error||!data?.id)throw Error('保存できませんでした。再読み込みして確認してください。');
  return data;
+}
+function variantLabel(r,i){
+ const p=r.research_details?.parts?.[0]||{};return [p.color,p.size].filter(Boolean).join(' / ')||'種類 '+(i+1)+'（色・サイズ未入力）';
+}
+function renderVariantList(){
+ const list=$('variantList');if(!list)return;
+ const variation=$('productType').value==='variation',editable=!selected||(!dispatch(selected)&&selected.owner_id===user?.id&&selected.status==='draft');
+ $('variantAddBottom').hidden=!variation||!editable;
+ if(!variation){list.replaceChildren();return}
+ const rows=variantSession?.entries||[{row:record(),saved:selected}],idx=variantSession?.index??0;
+ const needsLoad=!variantSession&&!!selected?.research_details?.variation_group&&editable;
+ $('variantLoad').hidden=!needsLoad;
+ const blocked=!editable||rows.length>=4;
+ $('variantAdd').disabled=blocked;$('variantAddBottom').disabled=blocked;
+ $('variantRemove').hidden=!editable||rows.length<2||!!rows[idx]?.saved;
+ if(variantSession&&(rows.length>1||rows.some(x=>x.saved?.research_details?.type==='variation'))){
+  $('productType').disabled=true;$('f_store').disabled=true;
+ }else if(editable){$('productType').disabled=false;$('f_store').disabled=!!assignedStore;}
+ list.replaceChildren();
+ rows.forEach((entry,i)=>{
+  const r=i===idx?record():entry.row,p=profit(r),b=el('button',(i===0?'親画像・':'')+variantLabel(r,i)+' ／ '+(p?'粗利 '+p.margin.toFixed(1)+'%':'利益未計算'),i===idx?'primary':'');b.type='button';b.disabled=!editable||i===idx;b.onclick=()=>{captureVariant();showVariant(i)};list.append(b);
+ });
+}
+function captureVariant(){
+ if(!variantSession)return;
+ const entry=variantSession.entries[variantSession.index],old=entry.row,r=record();entry.row=r;
+ // Shared image/description instructions are common to all colors; individual supplier links, price and fees are not.
+ for(const x of variantSession.entries){if(x===entry)continue;for(const k of ['notes','differentiation'])if(old[k]!==r[k])x.row[k]=r[k];if(old.research_details.image_ng!==r.research_details.image_ng)x.row.research_details.image_ng=r.research_details.image_ng;const p=x.row.research_details.parts[0];for(const k of ['rakumart_memo','option'])if(p&&old.research_details.parts[0]?.[k]!==r.research_details.parts[0]?.[k])p[k]=r.research_details.parts[0]?.[k]||'';}
+}
+async function fetchVariantGroup(store,group){
+ if(demo)return allDemo.filter(x=>x.owner_id===user.id&&x.store===store&&x.research_details?.type==='variation'&&x.research_details.variation_group===group);
+ const {data,error}=await db.from('hs_research_candidates').select(columns).eq('owner_id',user.id).eq('store',store).eq('research_details->>type','variation').eq('research_details->>variation_group',group).order('created_at').order('id').limit(5);
+ if(error||!Array.isArray(data))throw Error('バリエーショングループを読み込めませんでした。下書き・履歴で確認してください。');return data;
+}
+function draftFields(r){return Object.fromEntries([...types.map(([k])=>[k,r[k]??null]),['research_details',r.research_details]])}
+async function ensureVariantSession(){
+ if(variantSession){if(variantSession.entries.length===1&&!variantSession.entries[0].saved&&variantSession.store!==$('f_store').value)variantSession=null;else{captureVariant();return variantSession}}
+ const row=record(),group=row.research_details.variation_group,store=row.store;
+ if(row.research_details.type!=='variation'||!group)throw Error('商品タイプをバリエーションにしてください。');
+ let entries=[{row,saved:selected}],index=0;
+ if(selected?.research_details?.type==='variation'){
+  const existing=await fetchVariantGroup(store,group);
+  if(existing.length>4||existing.some(x=>dispatch(x)||x.status!=='draft'))throw Error('提出済み・承認申請中の種類があるため編集できません。');
+  index=existing.findIndex(x=>x.id===selected.id);
+  if(index<0||existing[index].updated_at!==selected.updated_at)throw Error('グループが変更されました。履歴を更新してください。');
+  entries=existing.map(x=>({row:x.id===selected.id?row:draftFields(x),saved:x}));
+ }
+ variantSession={group,store,entries,index};renderVariantList();return variantSession;
+}
+function showVariant(i){
+ if(!variantSession||!variantSession.entries[i])return;
+ variantSession.index=i;const e=variantSession.entries[i],r=e.row;selected=e.saved||null;
+ for(const [k] of types)$('f_'+k).value=r[k]??'';
+ fillDetails(r.research_details);quickMarket={key:r.store+'|'+(r.asin||''),startedAt:0};setQuick(false);markDirty();calculate();
+ $('detail').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function addVariant(){
+ const s=await ensureVariantSession();if(s.entries.length>=4)throw Error('バリエーションは4種類までです。');
+ if(s.entries[s.index].row.research_details.parts.length!==1)throw Error('現在の種類の構成情報を1行にしてください。');
+ const first=s.entries[s.index].row,r=JSON.parse(JSON.stringify(first)),p=r.research_details.parts[0];
+ p.color='';p.size='';p.color2='';p.size2='';p.image_reference_color='';p.image_reference_size='';p.additional_suppliers=additionalSuppliers(p).map(x=>({...x,color:'',size:''}));
+ s.entries.push({row:r,saved:null});showVariant(s.entries.length-1);message('新しい色・サイズを入力してください。競合ASIN・単価・数量・価格を引き継ぎました。変更した場合は手数料を確認してください。');
+}
+$('variantAdd').onclick=$('variantAddBottom').onclick=()=>run(addVariant);
+$('variantLoad').onclick=()=>run(ensureVariantSession);
+$('variantRemove').onclick=()=>{const s=variantSession;if(!s||s.entries.length<2||s.entries[s.index].saved)return;if(!confirm('入力中の未保存の種類を取り消しますか？'))return;captureVariant();s.entries.splice(s.index,1);showVariant(Math.max(0,s.index-1))};
+function validateVariantEntries(s,formal){
+ if(!s.entries.length||s.entries.length>4||formal&&s.entries.length<2)throw Error('バリエーションを2～4種類入力してください。');
+ const labels=new Set(),shared=s.entries[0].row.research_details.parts[0];
+ for(const [i,e] of s.entries.entries()){
+  const r=e.row;validateDraft(r);const d=r.research_details,p=d.parts[0],label=[p?.color,p?.size].filter(Boolean).join(' / ');
+  if(r.store!==s.store||d.type!=='variation'||d.variation_group!==s.group||d.parts.length!==1)throw Error('種類 '+(i+1)+' の店舗・構成情報を確認してください。');
+  if(!formal)continue;
+  if(!label||labels.has(label.toLowerCase()))throw Error('種類 '+(i+1)+' の色・サイズを入力し、重複しないようにしてください。');labels.add(label.toLowerCase());
+  const linkError=supplierLinkError(d.parts);if(linkError)throw Error(variantLabel(r,i)+'：'+linkError);
+  if(!r.asin||!p.supplier_url||!Number(p.unit_yuan)||d.safety!=='checked')throw Error(variantLabel(r,i)+'：競合ASIN・仕入先・単価・知財規制確認を確認してください。');
+  const q=d.fee_quote,g=profit(r);if(!q||q.asin!==r.asin||q.store!==r.store||q.price!==r.price||!g||g.margin<30||importCost(d.parts,d.multiplier)!==r.cost)throw Error(variantLabel(r,i)+'：公式手数料・原価・粗利率30%以上を確認してください。');
+  if(p.option!==shared.option||p.rakumart_memo!==shared.rakumart_memo||r.notes!==s.entries[0].row.notes||r.differentiation!==s.entries[0].row.differentiation||d.image_ng!==s.entries[0].row.research_details.image_ng)throw Error('バリエーション全体でオプション・ラクマート備考・商品説明・画像指示を共通にしてください。');
+  if(memoRequired(p.option)&&!p.rakumart_memo)throw Error('指定内容をラクマート備考へ入力してください。');
+ }
+}
+async function saveVariantEntries(s){
+ // Re-read group before any write. Any unknown saved member (including an ambiguous previous save)
+ // must be recovered through history instead of creating another row.
+ const existing=await fetchVariantGroup(s.store,s.group),expected=s.entries.filter(e=>e.saved?.research_details?.type==='variation').map(e=>e.saved);
+ if(existing.length!==expected.length||existing.some(x=>!expected.some(y=>x.id===y.id&&x.updated_at===y.updated_at)||dispatch(x)||x.status!=='draft'))throw Error('グループに保存済みの別の情報があります。再提出せず下書き・履歴からグループを開いてください。');
+ const active=s.index;
+ try{
+  for(const [i,e] of s.entries.entries()){
+   $('busy').firstElementChild.textContent='バリエーション '+(i+1)+' / '+s.entries.length+' 保存中…';
+   selected=e.saved;const row=await persistDraft(e.row);
+   if(!row?.id||!row.updated_at||row.owner_id!==user.id||row.status!=='draft'||dispatch(row))throw Error('保存結果を確認できません。下書き・履歴で確認してください。');
+   e.saved=row;e.row=draftFields(row);
+  }
+ }finally{selected=s.entries[active].saved||null;renderVariantList()}
+ const rows=await fetchVariantGroup(s.store,s.group);
+ if(rows.length!==s.entries.length||rows.some((r,i)=>r.id!==s.entries[i].saved.id||r.updated_at!==s.entries[i].saved.updated_at||dispatch(r)||r.status!=='draft'))throw Error('保存したグループを確認できません。下書き・履歴で確認してください。');
+ return rows;
+}
+async function submitVariation(){
+ if(demo||quickMode)return;
+ const s=await ensureVariantSession();validateVariantEntries(s,true);
+ const names=s.entries.map((e,i)=>variantLabel(e.row,i)+' ／ 粗利 '+profit(e.row).margin.toFixed(1)+'%');
+ if(!confirm('バリエーション '+s.entries.length+'種類を正式提出しますか？\n'+names.join('\n')+'\n親・子SKU・JANを自動発番して連携します。'))return;
+ const rows=await saveVariantEntries(s);
+ $('busy').firstElementChild.textContent='バリエーションの親・子SKU発番、商品マスター・画像外注へ連携中…';
+ let err=null;try{const {data,error}=await db.functions.invoke('hs-research-submit-variation',{body:{group:s.group,store:s.store,members:rows.map(x=>({id:x.id,updated_at:x.updated_at}))}});if(error){let info;try{info=await error.context?.json()}catch{};err=info?.message||'提出結果を確認してください。再送しないでください。'}else if(data?.status!=='complete')err='提出結果を確認してください。再送しないでください。'}catch{err='提出結果を確認してください。再送しないでください。'}
+ $('busy').firstElementChild.textContent='スタッフブック同期・提出結果を確認中…';
+ const synced=!err&&await syncResearchSheet(rows[0].id);
+ let latest;try{latest=await fetchVariantGroup(s.store,s.group)}catch{$('submitDirect').disabled=true;throw Error('提出結果を確認できません。再提出せず履歴から確認してください。')}
+ if(latest.length!==rows.length)throw Error('提出結果を確認できません。再提出せず履歴から確認してください。');
+ edit(latest[0]);page=0;try{await load()}catch{}
+ if(err)throw Error((latest.some(dispatch)?'':'下書き保存済み。正式提出未完了：')+err);
+ if(latest.some(x=>dispatch(x)?.status!=='complete'))throw Error('提出結果を確認できません。再提出せず履歴から確認してください。');
+ message(synced?'バリエーションを4つの連携先へまとめて提出しました。親SKU：'+dispatch(latest[0]).parent_sku:'バリエーション提出完了。スタッフブックは同期未確認です。詳細から再同期できます。');
 }
 async function submitSingle(){
  if(demo||quickMode||selected&&(dispatch(selected)||selected.owner_id!==user.id||selected.status!=='draft'))return;
@@ -254,7 +351,7 @@ async function submitSingle(){
  if(dispatch(latest)?.status!=='complete')throw Error('提出結果を確認できません。再提出せず、下書き・履歴から確認してください。');
  message(synced?'Supabase・スタッフブック・商品マスター・画像外注への提出が完了しました。':'商品マスター・画像外注への提出完了。スタッフブックは同期未確認です。詳細から再同期できます。');
 }
-$('form').onsubmit=e=>{e.preventDefault();if(quickMode)return;run(async()=>{const r=record();validateDraft(r);if(!confirm('商品候補を下書きに保存しますか？'))return;const saved=await persistDraft(r);page=0;await load();edit(items.find(x=>x.id===saved.id)||saved);message('下書きに保存しました。')})};
+$('form').onsubmit=e=>{e.preventDefault();if(quickMode)return;run(async()=>{const r=record();validateDraft(r);if(!confirm('商品候補を下書きに保存しますか？'))return;if(r.research_details.type==='variation'){const s=await ensureVariantSession();validateVariantEntries(s,false);const rows=await saveVariantEntries(s);edit(rows[0]);await ensureVariantSession();page=0;await load();message('バリエーション '+rows.length+'種類を下書きに保存しました。');return}const saved=await persistDraft(r);page=0;await load();edit(items.find(x=>x.id===saved.id)||saved);message('下書きに保存しました。')})};
 
 $('duplicate').onclick=()=>run(async()=>{const asin=asinOf($('f_asin').value);if(!asin)throw new Error('正しいASINを入力してください。');if(demo){$('dupResult').textContent='体験モード：ダミー候補内 '+allDemo.filter(r=>r.asin===asin).length+'件。本番商品は検索しません。';return}const {data,error}=await db.from('oem_amazon_listings').select('account_code,our_sku,asin').eq('asin',asin).limit(10);if(error)throw new Error('既存商品照合に失敗しました。');$('dupResult').textContent=data.length?'参照できる既存商品：'+data.map(x=>x.account_code+' '+x.our_sku).join('、'):'参照権限のある既存商品には一致なし。'+(admin?'全店舗の同期済み一覧が対象です。':'担当外商品は表示できないため、管理者の確認が必要です。')});
 

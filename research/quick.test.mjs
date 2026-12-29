@@ -63,9 +63,11 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  $('f_price').input('1600');await $('quickCalculate').onclick();assert.match($('profitTarget').textContent,/35%達成/);
  $('f_asin').input('B012345680');assert.equal($('f_price').value,'');assert.match($('calcEmpty').textContent,/未計算/);
  context.savedVariant={...r,id:'variant',owner_id:'test',status:'draft',rank:12,reviews:9,monthly_sales:80,research_details:{...r.research_details,type:'variation',variation_group:'12345678-1234-1234-1234-123456789abc',keepa_market:null,parts:[{...r.research_details.parts[0],color:'黒',size:'M'}]}};
- vm.runInContext('edit(savedVariant)',context);$('actions').children.find(b=>b.textContent==='＋ 同じバリエーションを追加').onclick();
+ context.variantReadDB={from(){const q={select(){return q},eq(){return q},order(){return q},limit:async()=>({data:[context.savedVariant]})};return q}};
+ context.savedVariant.updated_at='2026-12-29T01:00:00Z';
+ vm.runInContext('db=variantReadDB;edit(savedVariant)',context);await $('variantAdd').onclick();
  assert.equal($('f_asin').value,r.asin);assert.equal($('f_rank').value,'12');
- $('f_asin').input('B012345681');assert.equal($('f_rank').value,'');assert.equal($('f_reviews').value,'');assert.equal($('f_monthly_sales').value,'');assert.equal($('f_price').value,'');assert.equal($('f_fba').value,'');
+ $('f_asin').input('B012345681');assert.equal($('f_rank').value,'');assert.equal($('f_reviews').value,'');assert.equal($('f_monthly_sales').value,'');assert.equal($('f_price').value,'');assert.equal($('f_fba').value,'');vm.runInContext('db=keepaMock;',context);
 
  // Multi-component set: all prices required, exact transfer, option defaults and no new API calls on edit.
  vm.runInContext('edit()',context);$('quickType').value='set';$('quickType').listeners.change[0]();
@@ -109,5 +111,36 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  incomplete=false;initSubmit();await $('form').onsubmit({preventDefault(){}});await new Promise(r=>setTimeout(r,0));assert.equal(invocations.length,2);assert.match($('message').textContent,/下書きに保存/);
  // Existing draft with edits is updated before submitting and sheet sync failure does not cause re-submit.
  $('f_title').input('セット変更');vm.runInContext('markDirty();calculate()',context);failSync=true;await $('submitDirect').onclick();assert.equal(writes.at(-1).op,'update');assert.deepEqual(invocations.slice(-2).map(x=>x.name),['hs-research-submit','hs-research-staff-sheet']);assert.match($('message').textContent,/スタッフブックは同期未確認/);assert.equal($('submitDirect').hidden,true);
+
+ // Complete new variation from one editor, without a prior draft click.
+ const groupRows=[],groupWrites=[],groupCalls=[];let rejectSecond=false;
+ const mockGroupDB={
+  from(){let op='read',payload,filters={};const q={select(){return q},eq(k,v){filters[k]=v;return q},order(){return q},range(){return Promise.resolve({data:groupRows.slice()})},
+   limit:async()=>({data:groupRows.filter(r=>r.store===filters.store&&r.research_details.variation_group===filters['research_details->>variation_group'])}),
+   insert(p){op='insert';payload=p;return q},update(p){op='update';payload=p;return q},
+   async maybeSingle(){if(op==='read')return {data:groupRows.find(x=>x.id===filters.id)||null};
+    if(rejectSecond&&groupRows.length===1&&op==='insert')return {error:{code:'TEST'}};
+    const row={...payload,id:filters.id||'variant-'+(groupRows.length+1),owner_id:'test',status:'draft',updated_at:new Date(Date.now()+groupWrites.length).toISOString()};
+    groupWrites.push({op,row});const i=groupRows.findIndex(x=>x.id===row.id);if(i<0)groupRows.push(row);else groupRows[i]=row;return {data:row}}
+  };return q},
+  functions:{async invoke(name,{body}){groupCalls.push({name,body});if(name==='hs-research-submit-variation'){for(const r of groupRows)r.hs_research_dispatch={status:'complete',our_sku:'HS-GEN-TEST'+r.id,jan:'1234567890123',parent_sku:'HS-VAR-TEST'};return {data:{status:'complete'}}}if(name==='hs-research-staff-sheet'){for(const r of groupRows)r.hs_research_dispatch.staff_sheet_synced_at=now;return {data:{status:'synced'}}}throw Error('unexpected group call')}}
+ };
+ context.mockGroupDB=mockGroupDB;
+ function initGroup(){vm.runInContext("db=mockGroupDB;edit();setQuick(false);",context);$('productType').value='variation';vm.runInContext('showVariation()',context);
+ $('f_title').value='バリエーションテスト';$('f_asin').value='B012345678';$('f_price').value='1680';$('f_cost').value='120';$('f_fee_rate').value=String(208/1680*100);$('f_fba').value='318';$('f_other').value='0';$('safetyCheck').value='checked';
+ const p=$('components').firstElementChild;p.querySelector('[data-part="supplier_url"]').value='https://detail.1688.com/offer/123.html';p.querySelector('[data-part="unit_yuan"]').value='4';p.querySelector('[data-part="color"]').value='黒';
+ vm.runInContext("feeQuote={asin:'B012345678',store:'HAPPYSUGAR',price:1680,referralFee:208,fbaFee:318,otherFee:0,feeRate:208/1680*100,fetchedAt:new Date().toISOString()};markDirty();calculate()",context);
+ }
+ initGroup();await $('variantAdd').onclick();
+ assert.equal(groupWrites.length,0);assert.equal($('components').firstElementChild.querySelector('[data-part="color"]').value,'');assert.equal($('f_asin').value,'B012345678');assert.equal($('f_cost').value,'120');assert.equal($('submitDirect').disabled,false);
+ $('components').firstElementChild.querySelector('[data-part="color"]').value='白';$('components').firstElementChild.querySelector('[data-part="unit_yuan"]').value='5';vm.runInContext('refreshPartCost();calculate();captureVariant();showVariant(0)',context);
+ assert.equal($('components').firstElementChild.querySelector('[data-part="color"]').value,'黒');assert.equal($('f_cost').value,'120');
+ await $('submitDirect').onclick();
+ assert.equal(groupWrites.length,2);assert.deepEqual(groupWrites.map(x=>x.row.research_details.parts[0].color),['黒','白']);assert.deepEqual(groupWrites.map(x=>x.row.cost),[120,150]);assert.equal(groupWrites[0].row.research_details.variation_group,groupWrites[1].row.research_details.variation_group);
+ assert.deepEqual(groupCalls.map(x=>x.name),['hs-research-submit-variation','hs-research-staff-sheet']);assert.equal(groupCalls[0].body.members.length,2);assert.equal(groupCalls[0].body.members[0].id,groupWrites[0].row.id);assert.match($('message').textContent,/HS-VAR-TEST/);
+ // A failed second draft never invokes the SKU allocator; successful drafts are retained and reused.
+ groupRows.length=0;groupWrites.length=0;groupCalls.length=0;initGroup();await $('variantAdd').onclick();$('components').firstElementChild.querySelector('[data-part="color"]').value='白';vm.runInContext('calculate()',context);rejectSecond=true;
+ await $('submitDirect').onclick();assert.equal(groupRows.length,1);assert.equal(groupCalls.length,0);assert.match($('message').textContent,/保存できませんでした/);
+ rejectSecond=false;await $('submitDirect').onclick();assert.equal(groupRows.length,2);assert.equal(groupCalls.filter(x=>x.name==='hs-research-submit-variation').length,1);
 
 });
