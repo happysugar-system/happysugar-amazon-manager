@@ -14,3 +14,22 @@ test('店舗別分離・未紐付け証憑',()=>{let d=fresh();d.documents.push(
 test('加重平均と異種セット',()=>{assert.equal(average([{account:'Akaaka',sku:'X',date:'2026-12-01',sales:2,totalCents:20000,saleCost:100},{account:'Akaaka',sku:'X',date:'2026-11-01',sales:1,totalCents:4000,saleCost:40}],'2026-10-01','2026-12-31')[0].average,80);assert.equal(mixedSet({A:30,B:50},[{sku:'A',quantity:2},{sku:'B',quantity:1}]),110);assert.throws(()=>mixedSet({A:30},[{sku:'B',quantity:1}]),/未確認/)});
 
 test('構成品がまるごと欠品していても確定しない',()=>{let d=fresh();d.shipments.splice(2,1);assert.equal(calculate(d).results.length,0)});
+
+test('別注文から同じ販売SKUの構成品を同一配送でまとめてセット化',()=>{
+  const d=fresh();
+  // Neither partial order is divisible by the pack size; the combined shipment is.
+  const a=d.orders[0],s=d.shipments[0];
+  const q=a.quantity;assert.equal(q,100);
+  a.quantity=62;s.quantity=62;
+  d.orders.push({...a,id:'TEST-PART-ORDER',quantity:38,domesticCny:0,optionCny:0,agencyYen:0});
+  d.shipments.push({...s,id:'TEST-PART-SHIP',orderId:'TEST-PART-ORDER',quantity:38});
+  const r=calculate(d).results.find(x=>x.sku==='TEST-A-5個入');
+  assert.equal(r.sales,20);assert.equal(r.components[0].quantity,100);
+  assert.ok(Math.abs(r.components[0].unitCost*5-r.saleCost)<1e-9);
+});
+test('マスター構成数量が配送書の組数と違うと確定不可',()=>{
+  const d=fresh();d.products.find(p=>p.sku==='TEST-A-5個入').parts[0].quantity=1;
+  const r=calculate(d);
+  assert.equal(r.results.length,0);
+  assert.ok(r.details.some(d=>d.problems.includes('商品マスターのセット構成と不一致')));
+});
