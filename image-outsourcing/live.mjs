@@ -18,12 +18,12 @@ const roomLink=(p)=>p?.room&&/^\d+$/.test(p.room)?'https://www.chatwork.com/#!ri
 const distribution=(r,type)=>type==='画像編集'?r.distribution?.edit:r.distribution?.image;
 function workerPanel(root,r){
  const people=r.people.filter(p=>p.state==='稼働中'&&(!$('work').value||p.type===$('work').value)&&(!$('worker').value||p.name===$('worker').value));
- const ready=p=>p.loaded&&p.ready===true;
+ const ready=p=>p.loaded&&p.verified&&p.ready===true;
  const controls=el('div',null,'worker-controls'),filter=el('select');filter.style.width='auto';filter.append(new Option('稼働中の外注さん','all'),new Option('次の配布候補のみ','ready'));controls.append(filter);root.append(controls);const grid=el('div',null,'worker-grid');root.append(grid);
  function draw(){grid.replaceChildren();const shown=people.filter(p=>filter.value==='all'||ready(p)).sort((a,b)=>Number(ready(b))-Number(ready(a))||a.name.localeCompare(b.name,'ja'));
- for(const p of shown){const card=el('article',null,'stat batch-card');card.append(el('span',p.type),el('strong',p.name));const rows=(r.batches||[]).filter(b=>b.worker===p.name&&b.work===p.type);const state=!p.loaded?'参照できません':!p.verified?'照合が必要':p.ready?'次の配布候補':p.remaining===0&&p.total>0?'納品確認待ち':rows.length?'依頼中':p.remaining?'状態確認が必要':'現在の依頼なし';card.append(el('p',state,'worker-state'+(!p.loaded?' unavailable':!p.verified||p.review?' wait':'')));
- if(p.loaded){for(const b of rows)card.append(batchLine(b));if(!rows.length)card.append(el('p',p.review?'未確認の記録があります':'依頼件数 0件 ／ 残り 0件','small'))}
- const actions=el('div',null,'actions');if(p.loaded&&p.total>0&&p.remaining===0&&p.review===0&&distribution(r,p.type))actions.append(buttonLink('次の案件を配布',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));card.append(actions);
+ for(const p of shown){const card=el('article',null,'stat batch-card');card.append(el('span',p.type),el('strong',p.name));const rows=(r.batches||[]).filter(b=>b.worker===p.name&&b.work===p.type);const state=!p.loaded?'参照できません':!p.verified?'照合が必要':ready(p)?p.available>0?'次の配布候補':'配布できる案件なし':p.remaining===0&&p.review>0?'納品確認待ち':rows.length?'依頼中':p.remaining?'状態確認が必要':'現在の依頼なし';card.append(el('p',state,'worker-state'+(!p.loaded?' unavailable':!p.verified||p.review?' wait':'')));
+ if(p.loaded){for(const b of rows)card.append(batchLine(b));if(!rows.length)card.append(el('p','残り '+p.remaining+'件 ／ 納品・修正確認 '+p.review+'件','small'));if(p.openRequests||p.openNative)card.append(el('p','未完了のアプリ依頼 '+(p.openRequests+p.openNative)+'件','small'))}
+ const actions=el('div',null,'actions');if(ready(p)&&p.available>0&&distribution(r,p.type))actions.append(buttonLink('次の案件を配布',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));card.append(actions);
  const d=el('details',null,'worker-card-details');d.append(el('summary','外注アプリ・その他'));const a=el('div',null,'actions');if(p.loaded)a.append(portalButton(db,p));if(p.book)a.append(buttonLink('既存作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));d.append(a);card.append(d);grid.append(card)}
  if(!shown.length)grid.append(el('p','該当する外注さんはいません。','empty-state'))}
  filter.onchange=draw;draw();
@@ -110,7 +110,7 @@ function jobsResult(r){
  if(!groups.length)root.append(el('p','対応する案件はありません。','empty-state'));
  $('paging').hidden=r.count<=50;$('prev').disabled=page===0;$('next').disabled=(page+1)*50>=r.count;$('page').textContent=(page*50+1)+'〜'+Math.min(r.count,(page+1)*50)+' / '+r.count;
 }
-function feeResult(r){const root=$('result');root.replaceChildren();$('paging').hidden=true;const cards=el('div',null,'live-fee-totals');for(const [k,v] of [['外注費合計',r.total],['支払済',r.paid],['未払い',r.unpaid],['台帳未反映',r.unposted||0],['その他・保留',r.other]]){const card=el('div',null,'stat');card.append(el('span',k),el('strong',money(v)));cards.append(card)}root.append(cards,el('p','支払台帳＋外注さんの作業ログ（重複を除く）。台帳未反映は支払状況の確認が必要です。','small'));
+function feeResult(r){const root=$('result');root.replaceChildren();$('paging').hidden=true;const cards=el('div',null,'live-fee-totals');for(const [k,v] of [['外注費合計',r.total],['支払済',r.paid],['未払い',r.unpaid],['台帳未反映',r.unposted||0],['その他・保留',r.other]]){const card=el('div',null,'stat');card.append(el('span',k),el('strong',money(v)));cards.append(card)}root.append(cards,el('p','外注作業ログと精算台帳を自動照合。新規反映分は支払状況を確認するまで保留です。','small'));if(r.feeSync?.error)root.append(el('p','精算台帳への反映確認：'+r.feeSync.error,'live-warning'));
  const audit=r.rateAudit;if(audit){
   const box=el('section',null,'rate-audit');box.append(el('h3','画像制作の報酬ルール'),el('p','単品・親 100円 ／ バリエーション子 10円 ／ セット全体 100円','small'));
   box.append(el('p','照合済み '+money(audit.expected)+'（'+audit.verified+'件）'+(audit.unverified?' ｜ 照合できない明細 '+audit.unverified+'件':''),'small'));
