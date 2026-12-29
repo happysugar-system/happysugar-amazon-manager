@@ -1,5 +1,5 @@
 // Static release metadata, not a Supabase call. Never reload a modal or a busy operation.
-export const APP_RELEASE='20261229-r3';
+export const APP_RELEASE='20261229-r4';
 export function releaseUrl(current,latest,loaded=APP_RELEASE){
  if(typeof latest!=='string'||!/^\d{8}-[a-z0-9-]{1,40}$/.test(latest)||latest===loaded)return '';
  const u=new URL(current);

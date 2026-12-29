@@ -1,4 +1,4 @@
-import {checkRelease} from './app-update.mjs?v=20261229-r3';
+import {checkRelease} from './app-update.mjs?v=20261229-r4';
 import {portalButton,renderNative} from './native-ui.mjs?v=1';
 import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=20261229-editmaster';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
@@ -92,7 +92,7 @@ function jobsResult(r){
   const add=(name,url,primary=false)=>{if(!url)return;const b=buttonLink(name,url);if(primary)b.classList.add('primary-action');actions.append(b)};
   const done=async b=>{if(!confirm(j.approvalGroup?'親・子／セット全体の納品画像を確認しましたか？\n同じ配布案件をまとめて完了にします。':'納品画像を確認しましたか？\nこの商品の確認を完了にして履歴へ移動します。'))return;b.disabled=true;b.textContent='完了処理中…';try{await invokeRevision(db,j.revisionId?{mode:'revision_close',id:j.revisionId}:{mode:'staff_complete',store:j.store,sku:j.sku,jan:j.jan,sourceWork:j.work,sourceBook:j.sourceBook,jobKey:j.jobKey});alert('確認完了しました。外注費は裏側で同期します。');await afterCompletion(j)}catch(e){alert(e.message);b.disabled=false;b.textContent='確認OK（完了）'}};
   if(tab==='review'&&j.queue!=='review'){if(j.folder)add('画像を見る',j.folder)}
-  else if(['unassigned','editUnassigned'].includes(j.queue)){if(!j.groupedUnassigned)add(j.queue==='editUnassigned'?'編集外注へ配布':'外注へ配布',distribution(r,j.work),true);if(j.folder)add('商品フォルダ',j.folder)}
+  else if(['unassigned','editUnassigned'].includes(j.queue)){if(!j.groupedUnassigned&&!j.editMasterPending)add(j.queue==='editUnassigned'?'編集外注へ配布':'外注へ配布',distribution(r,j.work),true);if(j.folder)add('商品フォルダ',j.folder)}
   else if(['history','handoff'].includes(j.queue)){if(j.folder)add('画像を見る',j.folder);add('登録アプリ','../')}
   else{
    if(j.folder)add('納品画像を確認',j.folder,true);
