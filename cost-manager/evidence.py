@@ -4,6 +4,7 @@ All amounts are read from explicit labels; unsupported formats fail closed.
 from decimal import Decimal
 from pathlib import Path
 import re, subprocess, unicodedata, hashlib
+from datetime import date
 from intake import rows_from_file
 def norm(v):
     return unicodedata.normalize('NFKC',str(v if v is not None else '')).strip()
@@ -27,7 +28,7 @@ def parse_delivery(path):
     ds=[]
     for row in rows[header+1:]:
         if norm(row[0])!=p:continue
-        ds.append(dict(order=norm(row[ix('注文番号')]),line=norm(row[ix('商品番号')]),asin=norm(row[ix('商品コード')]),purchased=val(row[ix('購入数')]),quantity=val(row[ix('出荷数')]),unit=val(row[ix('単価(元)')]),domestic=val(row[ix('国内運賃(元)')]),option=val(row[ix('オプション費用')]),remark=norm(row[ix('箱詰め備考')])))
+        ds.append(dict(ordinal=norm(row[ix('配送依頼書NO')]),attribute=norm(row[ix('商品情報')]),label=norm(row[ix('ラベル番号')]),options=norm(row[ix('オプション')]),order=norm(row[ix('注文番号')]),line=norm(row[ix('商品番号')]),asin=norm(row[ix('商品コード')]),purchased=val(row[ix('購入数')]),quantity=val(row[ix('出荷数')]),unit=val(row[ix('単価(元)')]),domestic=val(row[ix('国内運賃(元)')]),option=val(row[ix('オプション費用')]),remark=norm(row[ix('箱詰め備考')])))
     if not ds:raise ValueError('配送明細なし')
     # The summary table specifies tracking IDs per carton. Multiple distinct IDs cannot share one total without further evidence.
     track_headers=[(i,r.index('追跡番号')) for i,r in enumerate(rows) if '追跡番号' in r]
@@ -39,6 +40,11 @@ def parse_delivery(path):
     rate=val(rows[rate_row+1][rows[rate_row].index('配送依頼書レート')])
     shipqty=val(rows[rate_row+1][rows[rate_row].index('合計出荷数')])
     if sum(r['quantity'] for r in ds)!=shipqty:raise ValueError('出荷数合計不一致')
+    # The explicitly settled line amounts must conserve every header total.
+    for label,actual in [('合計運賃(元)',sum(decimal(r['domestic']) for r in ds)),('合計商品代金(元)',sum(decimal(r['quantity'])*decimal(r['unit']) for r in ds)),('合計オプション費用(元)',sum(decimal(r['option']) for r in ds))]:
+        headers=[norm(v) for v in rows[rate_row]]
+        if label not in headers:raise ValueError(label+'未確認')
+        if abs(decimal(rows[rate_row+1][headers.index(label)])-actual)>Decimal('0.01'):raise ValueError(label+'合計不一致')
     return dict(kind='delivery',sha256=signature(path),delivery=p,tracking=next(iter(candidates)),rate=rate,international=val(field(rows,'国際運賃(円)')),agency=val(field(rows,'代行手数料(円)')),other=val(field(rows,'その他(円)')),rows=ds)
 def parse_order(path):
     rows=list(rows_from_file(Path(path)))[0][1]
@@ -52,7 +58,7 @@ def parse_order(path):
     for row in rows[head+1:]:
         no=norm(row[h.index('NO')])
         if not re.fullmatch(r'\d+',no):continue
-        rr.append(dict(line=no,asin=norm(row[h.index('ASIN')]),quantity=val(row[h.index('注文数量')]),unit=val(row[h.index('单价(元)')]),domestic=val(row[h.index('国内送料(元)')]),options=norm(row[h.index('オプション')]),remark=norm(row[h.index('備考欄')])))
+        rr.append(dict(line=no,attribute=norm(row[h.index('商品属性')]),label=norm(row[h.index('FBA(FNSKU)')]),asin=norm(row[h.index('ASIN')]),quantity=val(row[h.index('注文数量')]),unit=val(row[h.index('单价(元)')]),domestic=val(row[h.index('国内送料(元)')]),options=norm(row[h.index('オプション')]),remark=norm(row[h.index('備考欄')])))
     if not rr:raise ValueError('発注明細なし')
     return dict(kind='order',sha256=signature(path),order=order,rate=float(m.group(1)),orderAgency=val(field(rows,'手数料')),optionTotal=val(field(rows,'オプション費用')),rows=rr)
 def pdf_layout(path):
@@ -78,7 +84,9 @@ def parse_permit(path):
     if tax+vat+local!=total:raise ValueError('許可書の税額合計不一致')
     r=refs(t)
     if not r:raise ValueError('許可書の配送キー不明')
-    return dict(kind='permit',sha256=signature(path),keys=r,duty=tax,vat=vat,localVat=local,totalTax=total)
+    dates=set(re.findall(r'輸入許可日\s+(\d{4}/\d{2}/\d{2})',t));permit_date=None
+    if len(dates)==1:permit_date=date.fromisoformat(next(iter(dates)).replace('/','-')).isoformat()
+    return dict(date=permit_date,kind='permit',sha256=signature(path),keys=r,duty=tax,vat=vat,localVat=local,totalTax=total)
 def parse_invoice(path):
     t=pdf_layout(path);r=refs(t);tax=0;freight=0
     if '海源物流' in t:
