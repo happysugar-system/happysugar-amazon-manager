@@ -14,7 +14,7 @@ async function authorize(){
  user=session.user.id;$('auth').hidden=true;$('app').hidden=false;return true
 }
 async function list(){
- const {data,error}=await db.from('hs_cost_import_batches').select('id,label,created_at,is_test').order('created_at',{ascending:false}).limit(100);
+ const {data,error}=await db.from('hs_cost_saved_list').select('id,label,created_at,is_test').order('created_at',{ascending:false}).limit(100);
  if(error)throw error;
  $('saved').replaceChildren(new Option('保存済み原価を開く',''),...data.map(r=>new Option((r.is_test?'【テスト】':'')+r.label+' / '+new Date(r.created_at).toLocaleString('ja-JP'),r.id)));
  $('db-load').disabled=true;
