@@ -16,7 +16,7 @@ export function groupPackets(rows,staff,quotes){
   return {...packet,variation:label};
  });
  // The legacy group writer only accepts a single shared option and memo.
- for(const p of packets.slice(1))for(const k of ['option','rakumartMemo','diff','ng','productSize'])if(p[k]!==packets[0][k])throw Error('バリエーションのオプション・備考・画像指示・商品仕様は共通にしてください。別々の指示が必要な場合は管理者へ確認してください。');
+ for(const p of packets.slice(1))for(const k of ['option','rakumartMemo','baseDiff','ng','productSize'])if(p[k]!==packets[0][k])throw Error('バリエーションのオプション・備考・画像指示・商品仕様は共通にしてください。別々の指示が必要な場合は管理者へ確認してください。');
  return packets;
 }
 export function aligned(result,n){return result?.ok===true&&result.received===n&&result.processed===n&&result.skippedDuplicateInBatch===0&&Array.isArray(result.results)&&result.results.length===n}
@@ -34,7 +34,7 @@ export function groupRoutes(result,packets){
 export function adoptPayload(routes){
  const p=routes[0].packet,variationTextMap={},variationMetaMap={};
  for(const {sku,packet:a} of routes){variationTextMap[sku]=a.variation;variationMetaMap[sku]={variation:a.variation,title:a.compTitle,parts:a.items.map((x,i)=>({supplierUrl:x.url,supplierUrl2:i===0?a.supplierUrl2:'',color:x.color,size:x.size,qty:x.qty}))}}
- return {setSkus:routes.map(x=>x.sku),account:p.account,submitter:p.submitter,title:p.title,compUrl:p.amazonUrl,compTitle:p.compTitle,productSize:p.productSize,diff:[p.diff,'競合URL（種類別）：',...routes.map(x=>x.packet.variation+'：'+x.packet.amazonUrl)].filter(Boolean).join('\n'),ng:p.ng,option:p.option,rakumartMemo:p.rakumartMemo,variationTextMap,variationMetaMap};
+ return {setSkus:routes.map(x=>x.sku),account:p.account,submitter:p.submitter,title:p.title,compUrl:p.amazonUrl,compTitle:p.compTitle,productSize:p.productSize,diff:[p.baseDiff,'競合URL・仕入先補足（種類別）：',...routes.map(x=>[x.sku+' '+x.packet.variation+'：'+x.packet.amazonUrl,x.packet.supplierNotes].filter(Boolean).join('\n'))].filter(Boolean).join('\n'),ng:p.ng,option:p.option,rakumartMemo:p.rakumartMemo,variationTextMap,variationMetaMap};
 }
 export function groupRouteOK(r,routes){
  const parent=r?.varParent,expected=routes.flatMap(x=>Array(x.packet.isSet?1+x.packet.items.length:1).fill(x.sku));
