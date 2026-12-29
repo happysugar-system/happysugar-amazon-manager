@@ -1,5 +1,5 @@
 import {portalButton,renderNative} from './native-ui.mjs?v=1';
-import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=staffdecision1';
+import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=20261229-filenames';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
@@ -80,22 +80,23 @@ function jobsResult(r){
  for(const g of groups){
   const multi=g.items.length>1,container=multi?el('section',null,'product-group'):root;
   if(multi){const header=el('div',null,'product-group-head');header.append(el('strong',g.kind||'同一商品'),el('span',g.label+' ・ '+g.items.length+' SKU'));if(tab!=='review'&&g.imageFee)header.append(el('span','画像制作費 '+money(g.imageFee.amount)+'（'+g.imageFee.detail+'）','group-fee'));container.append(header);root.append(container)}
+  const shownApprovals=new Set();
   for(const j of g.items){
   const card=el('article',null,'job-row'),p=photo(j);card.append(p.node);const info=el('div'),title=el('h3',j.title||j.sku);info.append(title,el('div',j.store+' ｜ '+j.sku+' ｜ '+j.work,'job-meta'));if(tab!=='review'&&!multi&&g.imageFee)info.append(el('div','画像制作費 '+money(g.imageFee.amount)+'（'+g.imageFee.detail+'）','group-member-meta'));if(j.role||j.variation||j.quantity)info.append(el('div',[j.role,j.variation,j.quantity?'数量 '+j.quantity:''].filter(Boolean).join(' ｜ '),'group-member-meta'));
-  const who=el('div',null,'job-person');who.append(el('span',j.worker||(['unassigned','editUnassigned'].includes(j.queue)?'担当未定':'担当要確認')),el('span',(j.queue==='history'?(j.legacyArchive|| (j.staffDecision==='handed_off'?'編集へ引継済み':j.staffDecision==='approved'||j.revisionId?'確認完了':j.catalogState==='終売済み'?'終売済み':j.catalogRegistered||j.registration==='completed'||/^B[A-Z0-9]{9}$/.test(j.asin||'')?'登録済み':j.outsourceCompletedAt?'外注完了':'完了')):queueLabels[j.queue]||j.status),'tag '+j.queue));info.append(who);if(j.existingDelivery)info.append(el('p','完成画像らしいファイルあり・再配布せず確認','live-warning'));if(j.queue==='editUnassigned')info.append(el('p',j.repair,'detail-text'));if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
+  const who=el('div',null,'job-person');who.append(el('span',j.worker||(['unassigned','editUnassigned'].includes(j.queue)?'担当未定':'担当要確認')),el('span',(j.queue==='history'?(j.legacyArchive|| (j.staffDecision==='handed_off'?'編集へ引継済み':j.staffDecision==='approved'||j.groupApproval||j.revisionId?'確認完了':j.catalogState==='終売済み'?'終売済み':j.catalogRegistered||j.registration==='completed'||/^B[A-Z0-9]{9}$/.test(j.asin||'')?'登録済み':j.outsourceCompletedAt?'外注完了':'完了')):queueLabels[j.queue]||j.status),'tag '+j.queue));info.append(who);if(j.existingDelivery)info.append(el('p','完成画像らしいファイルあり・再配布せず確認','live-warning'));if(j.queue==='editUnassigned')info.append(el('p',j.repair,'detail-text'));if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
   const quick=el('div',null,'job-links');if(j.competitorUrl)quick.append(link('競合商品',j.competitorUrl));if(j.nativeState){const b=el('button','アプリ案件を見る','secondary');b.onclick=()=>switchTab('native');quick.append(b)}info.append(quick);card.append(info);
   const person=r.people.find(p=>p.name===j.worker&&p.type===j.work&&(j.revisionId||p.book===j.sourceBook)),actions=el('div',null,'job-actions');const existing='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(j.sourceBook)+'/edit';
   const add=(name,url,primary=false)=>{if(!url)return;const b=buttonLink(name,url);if(primary)b.classList.add('primary-action');actions.append(b)};
-  const done=async b=>{if(!confirm('納品画像を確認しましたか？\nこの商品の確認を完了にして履歴へ移動します。'))return;b.disabled=true;b.textContent='完了処理中…';try{await invokeRevision(db,j.revisionId?{mode:'revision_close',id:j.revisionId}:{mode:'staff_complete',store:j.store,sku:j.sku,jan:j.jan,sourceWork:j.work,sourceBook:j.sourceBook,jobKey:j.jobKey});alert('確認完了しました。外注費は裏側で同期します。');await afterCompletion(j)}catch(e){alert(e.message);b.disabled=false;b.textContent='確認OK（完了）'}};
+  const done=async b=>{if(!confirm(j.approvalGroup?'親・子／セット全体の納品画像を確認しましたか？\n同じ配布案件をまとめて完了にします。':'納品画像を確認しましたか？\nこの商品の確認を完了にして履歴へ移動します。'))return;b.disabled=true;b.textContent='完了処理中…';try{await invokeRevision(db,j.revisionId?{mode:'revision_close',id:j.revisionId}:{mode:'staff_complete',store:j.store,sku:j.sku,jan:j.jan,sourceWork:j.work,sourceBook:j.sourceBook,jobKey:j.jobKey});alert('確認完了しました。外注費は裏側で同期します。');await afterCompletion(j)}catch(e){alert(e.message);b.disabled=false;b.textContent='確認OK（完了）'}};
   if(tab==='review'&&j.queue!=='review'){if(j.folder)add('画像を見る',j.folder)}
   else if(['unassigned','editUnassigned'].includes(j.queue)){if(!j.groupedUnassigned)add(j.queue==='editUnassigned'?'編集外注へ配布':'外注へ配布',distribution(r,j.work),true);if(j.folder)add('商品フォルダ',j.folder)}
   else if(['history','handoff'].includes(j.queue)){if(j.folder)add('画像を見る',j.folder);add('登録アプリ','../')}
   else{
    if(j.folder)add('納品画像を確認',j.folder,true);
-   if(j.canResolve||j.revisionId&&j.revisionStatus==='submitted'){const b=el('button','確認OK（完了）','approve-action');b.type='button';b.onclick=()=>done(b);actions.append(b)}
+   if((j.canResolve||j.revisionId&&j.revisionStatus==='submitted')&&(!j.approvalGroup||!shownApprovals.has(j.approvalGroup))){if(j.approvalGroup)shownApprovals.add(j.approvalGroup);const b=el('button',j.approvalGroup?'まとめて確認OK（完了）':'確認OK（完了）','approve-action');b.type='button';b.onclick=()=>done(b);actions.append(b)}
    if(!j.revisionId){
-    const fix=el('button','修正依頼','secondary');fix.type='button';fix.onclick=()=>composeRevision(db,j,r.people,()=>{fix.textContent='依頼済み';load()});actions.append(fix);
-    if(j.canResolve&&j.work==='画像作成'){const b=el('button','編集外注へ渡す','secondary');b.type='button';b.onclick=()=>composeRevision(db,j,r.people,()=>afterCompletion(j),true);actions.append(b)}
+    const fix=el('button','修正依頼','secondary');fix.type='button';fix.onclick=()=>composeRevision(db,j,r.people,()=>{fix.textContent='依頼済み';load()},false,g.items);actions.append(fix);
+    if(j.canResolve&&j.work==='画像作成'){const b=el('button','編集外注へ渡す','secondary');b.type='button';b.onclick=()=>composeRevision(db,j,r.people,()=>afterCompletion(j),true,g.items);actions.append(b)}
    }
    if(roomLink(person)&&tab!=='review')add('Chatwork',roomLink(person));
    if(j.revisionId&&j.notification!=='sent'&&j.notification!=='none'){const b=el('button','通知を確認','secondary');b.onclick=()=>switchTab('requests');actions.append(b)}
