@@ -25,3 +25,10 @@
 `cd cost-manager && python evidence.test.py` で合成書類の照合・重複防止を検証する。PDFテキスト抽出には既存環境のpdftotextを使用（有料AI不要）。
 
 旧シートの出荷行連番と発注明細行番号を同一視しない。セット情報と旧セット原価表の集計方法が異なる場合、原価の基準を確定してから移行する。発注の部分出荷、国内送料の旧配賦方法、構成SKU/数量の不一致は個別照合が必要。検証版は本番確定処理を含まない。
+
+## 追加の原本・旧表照合（読み取り専用）
+- `python cost-manager/audit.py manifest.json > audit-result.json` は明示的に店舗と原本を指定して配送行・注文番号・元の商品番号・ASIN・単価・数量を検証する。manifestの形式は `{"orders":[{"account":"Akaaka","path":"order.xlsx"}],"shipments":[{"account":"Akaaka","delivery":"delivery.xlsx","permit":"permit.pdf","invoice":"invoice.pdf"}],"legacyOrders":[]}`。各パスはmanifestの親フォルダ相対。旧表の発注行を任意指定する場合は account, order, line, asin, quantity, unit を設定し、Excel原本と区別する。
+- 結果JSONは既存の書類取り込み画面で確認できる。税額、国際送料と物流手数料が一致しても商品構成、分割出荷の全履歴、国内送料配賦が未確定なら確定原価にしない。
+- `legacy-check.mjs` は旧出荷明細・旧原価表の行を別々に照合し、重複、内容競合、追跡番号未確定、対応原価欠損、合算誤りを検出する。追跡番号なしは欠損原価と区別する。原本や既存の行は削除しない。
+- 旧国内送料は注文全体の販売セット数を基に再配賦している。新方式で原本の費用を行または注文単位で按分する場合、旧方式との差を分析し、同じ購入費用を複数配送で再計上しないことを確認してから確定する。
+- テスト: `cd cost-manager && node --test model.test.mjs legacy-check.test.mjs && python intake.test.py && python evidence.test.py && python audit.test.py`。
