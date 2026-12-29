@@ -42,13 +42,26 @@ export function initSellers({db,demo,user,admin,run}){
   }catch{if(epoch===lookupEpoch)lookupStatus('取得できませんでした。手入力できます。')}
   finally{lookupBusy=false;$('sellerLookup').disabled=false}
  }
+ async function sync(id){
+  try{const {data,error}=await db.functions.invoke('hs-research-seller-sheet',{body:{id}});
+   if(!error&&data?.status==='synced')return 'Supabase・スタッフブックへの保存完了（'+data.store+'）';
+   if(!error&&data?.status==='no_book')return 'Supabase保存済み。本人のスタッフブックは未設定です。';
+   if(!error&&data?.status==='check')return 'Supabase保存済み。シートの重複・形式を確認してください（シート未確認）。';
+   if(!error&&data?.status==='full')return 'Supabase保存済み。スタッフブックの空き行がありません。';
+  }catch{}
+  return 'Supabase保存済み。シートの同期未確認です。「シートに再同期」で再試行できます。';
+ }
+ if(admin&&!demo){$('sellerSheetProbe').hidden=false;$('sellerSheetProbe').onclick=()=>run(async()=>{
+  const {data,error}=await db.functions.invoke('hs-research-seller-sheet',{body:{probe:true}});
+  setStatus(!error&&data?.status==='probe'?data.books.map(b=>b.store+'：'+(b.ok?'接続OK':'未確認')).join(' ／ ')+'（読み取りのみ）':'スタッフブック接続確認に失敗しました。');
+ })}
  function render(rows){
   const list=$('sellerList');list.replaceChildren();
   if(!rows.length)list.append(el('p','保存したセラーはありません。','muted'));
   for(const r of rows){const c=el('article',undefined,'candidate');c.append(el('h3',r.brand||r.seller_name||r.company||'セラー'),el('p',[r.seller_name,r.company,r.representative].filter(Boolean).join(' ／ ')||'会社情報未入力','muted'));
    if(r.resilience)c.append(el('p','レジリエンス：'+r.resilience));
    const p=parseSellerUrl(r.seller_url);if(p){const a=el('a','セラーページ');a.href=p.url;a.target='_blank';a.rel='noopener noreferrer';c.append(a);if(p.id){const a=el('a','　商品一覧');a.href='https://www.amazon.co.jp/s?me='+p.id;a.target='_blank';a.rel='noopener noreferrer';c.append(a)}}
-   if(r.owner_id===user.id){const b=el('button','編集');b.type='button';b.onclick=()=>{if(Object.values(fields).some(id=>$(id).value.trim())&&!confirm('入力中のセラー情報を閉じますか？'))return;edit(r)};c.append(el('div',undefined,'row'));c.lastElementChild.append(b)}
+   if(r.owner_id===user.id){const b=el('button','編集');b.type='button';b.onclick=()=>{if(Object.values(fields).some(id=>$(id).value.trim())&&!confirm('入力中のセラー情報を閉じますか？'))return;edit(r)};c.append(el('div',undefined,'row'));c.lastElementChild.append(b);if(!demo){const retry=el('button','シートに再同期');retry.type='button';retry.onclick=()=>run(async()=>{const result=await sync(r.id);setStatus(result);alert(result)});c.lastElementChild.append(retry)}}
    list.append(c);
   }
   $('sellerPage').textContent=(page+1)+'ページ';$('sellerPrev').disabled=page===0;$('sellerNext').disabled=!next;
@@ -64,9 +77,9 @@ export function initSellers({db,demo,user,admin,run}){
   if(lookupBusy)throw Error('情報取得が終わってから保存してください。');
   const data={seller_url:p.url,seller_id:p.id};for(const [k,id] of Object.entries(fields))data[k]=$(id).value.trim();
   if(!confirm('セラー情報を保存しますか？'))return;
-  if(demo){const id=selected?.id||crypto.randomUUID();if(demoRows.some(x=>x.id!==id&&x.seller_url===p.url))throw Error('このセラーは登録済みです。');demoRows=[{...data,id,owner_id:user.id,updated_at:new Date().toISOString()},...demoRows.filter(x=>x.id!==id)]}
-  else{const q=selected?db.from(table).update(data).eq('id',selected.id).eq('updated_at',selected.updated_at):db.from(table).insert(data);const {data:result,error}=await q.select('id').maybeSingle();if(error?.code==='23505')throw Error('このセラーは登録済みです。履歴から編集してください。');if(error||!result)throw Error('保存できませんでした。最新の情報を確認してください。')}
-  page=0;clear();await load();setStatus('セラー情報を保存しました。');
+  let savedId=null;if(demo){const id=selected?.id||crypto.randomUUID();if(demoRows.some(x=>x.id!==id&&x.seller_url===p.url))throw Error('このセラーは登録済みです。');demoRows=[{...data,id,owner_id:user.id,updated_at:new Date().toISOString()},...demoRows.filter(x=>x.id!==id)]}
+  else{const q=selected?db.from(table).update(data).eq('id',selected.id).eq('updated_at',selected.updated_at):db.from(table).insert(data);const {data:result,error}=await q.select('id').maybeSingle();if(error?.code==='23505')throw Error('このセラーは登録済みです。履歴から編集してください。');if(error||!result)throw Error('保存できませんでした。最新の情報を確認してください。');savedId=result.id}
+  const result=demo?'セラー情報を保存しました。':await sync(savedId);page=0;clear();setStatus(result);await load();
  })};
  return {open(){if(!loaded)void run(load)},load};
 }
