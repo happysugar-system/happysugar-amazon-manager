@@ -1,3 +1,4 @@
+import {checkRelease} from './app-update.mjs?v=20261229-r2';
 import {portalButton,renderNative} from './native-ui.mjs?v=1';
 import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=20261229-filenames';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
@@ -159,7 +160,9 @@ function updateScope(){
 $('scopeToggle').onclick=()=>{if(busy)return;allStores=!allStores;$('store').value=allStores?'':ownStore;$('search').value='';$('worker').value='';$('work').value='';batch='';updateScope();load()};
 for(const id of ['store','worker','work','month'])$(id).onchange=()=>{if(id==='work')$('worker').value='';batch='';batchTitle='';updateScope();load()};
 $('search').onkeydown=e=>{if(e.key==='Enter'){batch='';batchTitle='';load()}};$('search').addEventListener('search',()=>{batch='';batchTitle='';load()});
-$('refresh').onclick=()=>load();$('prev').onclick=()=>{if(!busy&&page>0){page--;load(false)}};$('next').onclick=()=>{if(!busy){page++;load(false)}};
+$('refresh').onclick=async()=>{if(!busy&&!await checkRelease({force:true}))load()};
+const refreshVersion=()=>{if(!busy&&!document.hidden&&!document.querySelector('dialog[open]'))void checkRelease()};
+document.addEventListener('visibilitychange',refreshVersion);window.addEventListener('pageshow',refreshVersion);$('prev').onclick=()=>{if(!busy&&page>0){page--;load(false)}};$('next').onclick=()=>{if(!busy){page++;load(false)}};
 async function auth(){try{const {data:{user},error}=await db.auth.getUser();if(error||!user)throw Error('ログインが必要です。業務アプリからログインしてください。');const {data:p,error:pe}=await db.from('staff_profiles').select('role,active,display_name').eq('user_id',user.id).maybeSingle();if(pe||!p?.active||p.role!=='admin'||p.display_name==='スタッフテスト')throw Error('現時点では既存管理者のみ実データを参照できます。');const scope=await db.functions.invoke('hs-outsourcing-read',{body:{mode:'staff_scope'}});if(scope.error||!scope.data||scope.data.message)throw Error('担当店舗を取得できませんでした。再読み込みしてください。');ownStore=['HAPPYSUGAR','Akaaka','SunnyGlow'].includes(scope.data.defaultStore)?scope.data.defaultStore:'';allStores=!ownStore;$('store').value=ownStore;authId=user.id;$('authMessage').hidden=true;$('app').hidden=false;updateScope();load()}catch(e){$('authMessage').replaceChildren(el('span',e.message+' '),link('業務アプリへ','../portal.html'));$('app').hidden=true}}
 db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(authId&&session?.user?.id!==authId)){generation++;authId='';$('result').replaceChildren();$('app').hidden=true;$('authMessage').hidden=false;$('authMessage').textContent='ログインが必要です。業務アプリへ戻ってください。'}});
 auth();
