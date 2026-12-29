@@ -1,5 +1,23 @@
 const safe=(v,n=500)=>String(v??'').trim().slice(0,n).replace(/^[=+@-]/,"'$&");
 const url=v=>{try{const u=new URL(String(v));return u.protocol==='https:'&&/(^|\.)(1688\.com|rakumart\.com|rakumart\.jp|taobao\.com|alibaba\.com)$/.test(u.hostname)?u.href:null}catch{return null}};
+// Additional links are never purchasing components. The legacy image sheet reliably receives diff.
+export function supplierReferences(parts){
+ const notes=[];
+ for(const [i,p] of parts.entries()){
+  const raw=String(p.supplier_url2||'').trim(),ref=String(p.image_reference_url||'').trim(),purpose=p.supplier_url2_purpose;
+  if(raw){
+   if(!url(raw)||raw.length>2000||!['backup','image'].includes(purpose)||!String(p.color2||'').trim()||!String(p.size2||'').trim())throw Error('仕入先URL②の用途・色・サイズを確認してください。該当なしの場合は「なし」と入力してください。');
+   if([p.color2,p.size2].some(x=>String(x).length>100))throw Error('URL②の色・サイズは100文字以内で入力してください。');
+   notes.push('構成品'+(i+1)+' '+(purpose==='backup'?'予備仕入先（発注先の変更は要確認）':'画像参考のみ（発注しない）')+'：'+url(raw)+' ／ 色 '+safe(p.color2,100)+' ／ サイズ '+safe(p.size2,100));
+  }else if(p.color2||p.size2)throw Error('URL②の色・サイズを入力した場合はURL②も入力してください。');
+  if(ref){
+   if(!url(ref)||ref.length>2000||[p.image_reference_color,p.image_reference_size].some(x=>String(x??'').length>100))throw Error('画像制作専用の参考URL・色・サイズを確認してください。');
+   notes.push('構成品'+(i+1)+' 画像制作専用（発注しない）：'+url(ref)+' ／ 色 '+(safe(p.image_reference_color,100)||'指定なし')+' ／ サイズ '+(safe(p.image_reference_size,100)||'指定なし'));
+  }else if(p.image_reference_color||p.image_reference_size)throw Error('画像参考URLも入力してください。');
+ }
+ const result=notes.join('\n');if(result.length>8000)throw Error('仕入先・画像参考URLの補足情報が長すぎます。URLを短くして確認してください。');
+ return result;
+}
 export function makePacket(c,staff,quote){
  const d=c.research_details||{},parts=d.parts,price=Number(c.price),factor=Number(d.multiplier);
  if(!['single','set'].includes(d.type))throw Error('バリエーションのグループ提出は未対応です。下書き保存してください。');
@@ -15,8 +33,9 @@ export function makePacket(c,staff,quote){
  }
  const memo=parts.some(p=>p.option_auto!==undefined)&&parts.length>1?parts.map((p,i)=>String(p.rakumart_memo||'').trim()?'構成品'+(i+1)+'：'+String(p.rakumart_memo).trim():'').filter(Boolean).join(' / '):parts[0].rakumart_memo;
  if(String(memo??'').length>2000)throw Error('ラクマート備考を2,000文字以内にしてください。');
+ const supplierNotes=supplierReferences(parts),baseDiff=safe(c.differentiation,2000);
  const first=parts[0],items=parts.map(p=>({sku:'',qty:Number(p.quantity),color:safe(p.color,100),size:safe(p.size,100),url:url(p.supplier_url)}));
- return {account:c.store,submitter:safe(staff,100),title:safe(c.title,300),amazonUrl:'https://www.amazon.co.jp/dp/'+c.asin,compTitle:safe(c.title,300),supplierName:'ラクマート',supplierUrl:items[0].url,supplierUrl2:url(first.supplier_url2)||'',color:items[0].color,size:items[0].size,qty:items[0].qty,isSet:d.type==='set',items,diff:safe(c.differentiation,2000),ng:safe(d.image_ng,2000),option:safe(first.option),rakumartMemo:safe(memo,2000),productSize:safe(c.notes,2000),testQty:Number(d.test_qty)||5,sourceBookId:'',sourceRow:''};
+ return {account:c.store,submitter:safe(staff,100),title:safe(c.title,300),amazonUrl:'https://www.amazon.co.jp/dp/'+c.asin,compTitle:safe(c.title,300),supplierName:'ラクマート',supplierUrl:items[0].url,supplierUrl2:d.type==='single'&&first.supplier_url2_purpose==='backup'?(url(first.supplier_url2)||''):'',color:items[0].color,size:items[0].size,qty:items[0].qty,isSet:d.type==='set',items,diff:[baseDiff,supplierNotes].filter(Boolean).join('\n'),baseDiff,supplierNotes,ng:safe(d.image_ng,2000),option:safe(first.option),rakumartMemo:safe(memo,2000),productSize:safe(c.notes,2000),testQty:Number(d.test_qty)||5,sourceBookId:'',sourceRow:''};
 }
 export function routedPacket(packet,first){
  const sku=first?.ourSku||first?.sku||first?.setSku,jan=first?.jan||first?.setJan;
