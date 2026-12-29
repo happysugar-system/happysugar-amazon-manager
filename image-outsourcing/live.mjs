@@ -9,24 +9,24 @@ const link=(name,url)=>{try{const u=new URL(url,location.href);if(u.protocol!=='
 const pair=(p,label,val)=>{if(!val)return;p.append(el('dt',label),el('dd',val))};
 function choices(select,list){const old=select.value;select.replaceChildren(new Option('すべて',''),...list.map(v=>new Option(v,v)));if([...select.options].some(o=>o.value===old))select.value=old}
 function table(parent,headers,body){const container=el('div',null,'table-scroll'),t=el('table'),r=el('tr'),thead=el('thead'),tbody=el('tbody');headers.forEach(h=>r.append(el('th',h)));thead.append(r);t.append(thead);for(const row of body){const tr=el('tr');row.forEach(v=>tr.append(el('td',v)));tbody.append(tr)}t.append(tbody);container.append(t);parent.append(container)}
-const labels={today:'今日対応する案件',unassigned:'未配布の案件',review:'納品確認',revision:'修正対応',send:'確認済み・送信確認',working:'制作・編集作業中',attention:'照合・担当確認',handoff:'送信済み・登録待ち',history:'登録済み履歴',workers:'外注別の進捗と次の配布'};
+const labels={today:'今日対応する案件',unassigned:'未配布の案件',review:'納品確認',revision:'修正対応',send:'確認済み・送信確認',working:'制作・編集作業中',attention:'照合・担当確認',handoff:'送信済み・登録待ち',history:'完了・送信済み履歴',workers:'外注別の進捗と次の配布'};
 const queueLabels={unassigned:'未配布',review:'納品確認',revision:'修正対応',send:'送信確認',working:'作業中',attention:'要確認',handoff:'送信済み',history:'登録済み'};
 const buttonLink=(name,url)=>{const a=link(name,url);a.className='action-link';return a};
 const roomLink=(p)=>p?.room&&/^\d+$/.test(p.room)?'https://www.chatwork.com/#!rid'+p.room:'';
 const distribution=(r,type)=>type==='画像編集'?r.distribution?.edit:r.distribution?.image;
 function workerPanel(root,r,onlyReady=false){
  const people=r.people.filter(p=>p.state==='稼働中'&&(!$('work').value||p.type===$('work').value)&&(!$('worker').value||p.name===$('worker').value));
- const candidates=people.filter(p=>p.ready);
- root.append(el('h2',onlyReady?'次の案件を配布できる候補':'外注別の進捗'));
- if(onlyReady&&!candidates.length)root.append(el('p','現在、安全に次の配布候補と判定できる外注さんはいません。外注別の進捗を確認してください。','small'));
+ const candidates=people.filter(p=>p.loaded&&p.total>0&&p.remaining===0);
+ root.append(el('h2',onlyReady?'次の案件を配布する候補':'外注別の進捗（3店舗合計）'));
+ if(onlyReady&&!candidates.length)root.append(el('p','現在、作業一覧で全件完了を確認できた外注さんはいません。','small'));
  const grid=el('div',null,'worker-grid');
  for(const p of onlyReady?candidates:people){
-  const card=el('div',null,'stat');card.append(el('div',p.type,'small'),el('strong',p.name),el('p',!p.loaded?'参照不可':!p.verified?'照合が必要':p.ready?'全案件終了・次の配布候補':p.remaining+' SKU行 作業中 / '+p.review+' SKU行 要スタッフ対応'));
+  const card=el('div',null,'stat');card.append(el('div',p.type,'small'),el('strong',p.name),el('p',!p.loaded?'参照不可':p.ready?'全案件終了・次の配布候補':p.remaining===0&&p.total>0?'全件作業完了'+(!p.verified?'・配布前に照合':p.review?'・スタッフ確認待ち':''):p.remaining+' SKU行 作業中 / '+p.review+' SKU行 要スタッフ対応'+(!p.verified?'（照合あり）':'')));
   if(p.loaded){const progress=el('progress');progress.max=Math.max(p.total,1);progress.value=p.total-p.remaining;card.append(progress,el('p','完了 '+(p.total-p.remaining)+' / '+p.total+' SKU行','small'))}
-  const actions=el('div',null,'actions');if(p.ready&&distribution(r,p.type))actions.append(buttonLink('配布操作を開く',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));if(p.book)actions.append(buttonLink('作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));card.append(actions);grid.append(card);
+  const actions=el('div',null,'actions');if(p.loaded&&p.total>0&&p.remaining===0&&distribution(r,p.type))actions.append(buttonLink(p.ready?'配布操作を開く':'確認して配布操作へ',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));if(p.book)actions.append(buttonLink('作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));card.append(actions);grid.append(card);
  }
  root.append(grid);
- if(onlyReady){const b=el('button','外注別の進捗を見る','secondary');b.onclick=()=>switchTab('workers');root.append(b)}
+ if(onlyReady){root.append(el('p','外注別の作業数は3店舗合計です。照合が必要な場合は、担当者の作業一覧と現行の配布画面で確認してから配布してください。','small'));const b=el('button','外注別の進捗を見る','secondary');b.onclick=()=>switchTab('workers');root.append(b)}
 }
 function jobsResult(r){
  const root=$('result');root.replaceChildren();
