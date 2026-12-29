@@ -49,7 +49,7 @@ function drawQueues(counts=lastCounts){
 }
 function batchLine(b){
    const section=el('div',null,'batch-line'),dates=el('div',null,'batch-dates');dates.append(el('span','納期','batch-label'),el('strong',b.due||'未設定','batch-due'),el('span',b.submitted?'配布 '+b.submitted:'配布日未設定','batch-assigned'));section.append(dates);
-   const metrics=el('div',null,'batch-metrics');for(const [caption,value,cls] of [['依頼件数',b.total,''],['残り',b.remaining,'batch-remaining'],['納品確認待ち',b.review,'']]){const m=el('div',null,cls);m.append(el('span',caption),el('strong',value+'件'));metrics.append(m)}section.append(metrics);
+   const metrics=el('div',null,'batch-metrics');for(const [caption,value,cls] of [['依頼件数',b.total,''],['残り',b.remaining,'batch-remaining'],['納品確認待ち',b.review,'']]){const m=el('div',null,cls);m.append(el('span',caption),el('strong',value+'件'));metrics.append(m)}section.append(metrics);if(b.imageBudget?.known||b.imageBudget?.unknown)section.append(el('p','画像制作費（予定） '+money(b.imageBudget.total)+(b.imageBudget.unknown?' ｜ 単価確認 '+b.imageBudget.unknown+'件':''),'batch-fee'));
    const progress=el('progress');progress.max=Math.max(1,b.total);progress.value=Math.max(0,b.total-b.remaining-b.attention);progress.setAttribute('aria-label','納品済みの進捗');section.append(progress);
    if(b.revision||b.attention||b.partialReview) section.append(el('p',[b.revision?'修正中 '+b.revision+'件':'',b.attention?'状態確認 '+b.attention+'件':'',b.partialReview?'一部納品 '+b.partialReview+'件':''].filter(Boolean).join(' ｜ '),'batch-extras'));
    const show=el('button','商品一覧を見る（'+b.total+'件）','secondary batch-open');show.onclick=()=>{if(busy)return;batchOrigin=tab;tab='working';batch=b.key;batchTitle=b.worker+' ｜ 納期 '+(b.due||'未設定');page=0;for(const x of $('tabs').querySelectorAll('button'))x.setAttribute('aria-selected',String(x.dataset.tab===topTab()));$('pageTitle').textContent='案件管理';$('transitionNote').hidden=true;drawQueues();load()};section.append(show);return section;
@@ -76,18 +76,19 @@ function jobsResult(r){
  if(tab==='working'&&!batch&&Array.isArray(r.batches)){workingPanel(root,r);return}
  if(tab==='working'&&batch){const back=el('button','← 外注さん別の一覧に戻る','secondary');back.onclick=()=>{if(busy)return;if(batchOrigin==='workers'){switchTab('workers');return}batch='';batchTitle='';load()};root.append(back)}
  root.append(el('h2',(tab==='working'&&batch?batchTitle:tab==='today'?'今日の対応':labels[tab]||queueLabels[tab])+'　'+r.count+'件'));
+ if(tab==='unassigned'&&r.imageBudget?.known)root.append(el('p','未配布の画像制作費（目安） '+money(r.imageBudget.total)+(r.imageBudget.unknown?' ｜ 単価確認 '+r.imageBudget.unknown+'件':''),'batch-fee'));
  const groups=Array.isArray(r.groups)?r.groups:r.jobs.map(j=>({items:[j],kind:'',label:''}));
  for(const g of groups){
   const multi=g.items.length>1,container=multi?el('section',null,'product-group'):root;
-  if(multi){const header=el('div',null,'product-group-head');header.append(el('strong',g.kind||'同一商品'),el('span',g.label+' ・ '+g.items.length+' SKU'));container.append(header);root.append(container)}
+  if(multi){const header=el('div',null,'product-group-head');header.append(el('strong',g.kind||'同一商品'),el('span',g.label+' ・ '+g.items.length+' SKU'));if(g.imageFee)header.append(el('span','画像制作費 '+money(g.imageFee.amount)+'（'+g.imageFee.detail+'）','group-fee'));container.append(header);root.append(container)}
   for(const j of g.items){
-  const card=el('article',null,'job-row'),p=photo(j);card.append(p.node);const info=el('div'),title=el('h3',j.title||j.sku);info.append(title,el('div',j.store+' ｜ '+j.sku+' ｜ '+j.work,'job-meta'));if(j.role||j.variation||j.quantity)info.append(el('div',[j.role,j.variation,j.quantity?'数量 '+j.quantity:''].filter(Boolean).join(' ｜ '),'group-member-meta'));
+  const card=el('article',null,'job-row'),p=photo(j);card.append(p.node);const info=el('div'),title=el('h3',j.title||j.sku);info.append(title,el('div',j.store+' ｜ '+j.sku+' ｜ '+j.work,'job-meta'));if(!multi&&g.imageFee)info.append(el('div','画像制作費 '+money(g.imageFee.amount)+'（'+g.imageFee.detail+'）','group-member-meta'));if(j.role||j.variation||j.quantity)info.append(el('div',[j.role,j.variation,j.quantity?'数量 '+j.quantity:''].filter(Boolean).join(' ｜ '),'group-member-meta'));
   const who=el('div',null,'job-person');who.append(el('span',j.worker||(j.queue==='unassigned'?'担当未定':'担当要確認')),el('span',(j.queue==='history'?(j.legacyArchive|| (j.staffDecision==='handed_off'?'編集へ引継済み':j.staffDecision==='approved'||j.revisionId?'確認完了':j.catalogState==='終売済み'?'終売済み':j.catalogRegistered||j.registration==='completed'||/^B[A-Z0-9]{9}$/.test(j.asin||'')?'登録済み':j.outsourceCompletedAt?'外注完了':'完了')):queueLabels[j.queue]||j.status),'tag '+j.queue));info.append(who);if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
   const quick=el('div',null,'job-links');if(j.competitorUrl)quick.append(link('競合商品',j.competitorUrl));if(j.nativeState){const b=el('button','アプリ案件を見る','secondary');b.onclick=()=>switchTab('native');quick.append(b)}info.append(quick);card.append(info);
   const person=r.people.find(p=>p.name===j.worker&&p.type===j.work&&(j.revisionId||p.book===j.sourceBook)),actions=el('div',null,'job-actions');const existing='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(j.sourceBook)+'/edit';
   const add=(name,url,primary=false)=>{if(!url)return;const b=buttonLink(name,url);if(primary)b.classList.add('primary-action');actions.append(b)};
   const done=async b=>{if(!confirm('納品画像を確認しましたか？\nこの商品の確認を完了にして履歴へ移動します。'))return;b.disabled=true;b.textContent='完了処理中…';try{await invokeRevision(db,j.revisionId?{mode:'revision_close',id:j.revisionId}:{mode:'staff_complete',store:j.store,sku:j.sku,jan:j.jan,sourceWork:j.work,sourceBook:j.sourceBook,jobKey:j.jobKey});alert('確認完了しました。');await load()}catch(e){alert(e.message);b.disabled=false;b.textContent='確認OK（完了）'}};
-  if(j.queue==='unassigned'){add('外注へ配布',distribution(r,j.work),true);if(j.folder)add('商品フォルダ',j.folder)}
+  if(j.queue==='unassigned'){if(!j.groupedUnassigned)add('外注へ配布',distribution(r,j.work),true);if(j.folder)add('商品フォルダ',j.folder)}
   else if(['history','handoff'].includes(j.queue)){if(j.folder)add('画像を見る',j.folder);add('登録アプリ','../')}
   else{
    if(j.folder)add('納品画像を確認',j.folder,true);
@@ -109,7 +110,14 @@ function jobsResult(r){
  if(!groups.length)root.append(el('p','対応する案件はありません。','empty-state'));
  $('paging').hidden=r.count<=50;$('prev').disabled=page===0;$('next').disabled=(page+1)*50>=r.count;$('page').textContent=(page*50+1)+'〜'+Math.min(r.count,(page+1)*50)+' / '+r.count;
 }
-function feeResult(r){const root=$('result');root.replaceChildren();$('paging').hidden=true;const cards=el('div',null,'live-fee-totals');for(const [k,v] of [['外注費合計',r.total],['支払済',r.paid],['未払い',r.unpaid],['その他・保留',r.other]]){const card=el('div',null,'stat');card.append(el('span',k),el('strong',money(v)));cards.append(card)}root.append(cards,el('p','画像作成・編集・修正の報酬合計','small'));
+function feeResult(r){const root=$('result');root.replaceChildren();$('paging').hidden=true;const cards=el('div',null,'live-fee-totals');for(const [k,v] of [['外注費合計',r.total],['支払済',r.paid],['未払い',r.unpaid],['その他・保留',r.other]]){const card=el('div',null,'stat');card.append(el('span',k),el('strong',money(v)));cards.append(card)}root.append(cards,el('p','支払台帳の画像作成・編集・修正の報酬合計','small'));
+ const audit=r.rateAudit;if(audit){
+  const box=el('section',null,'rate-audit');box.append(el('h3','画像制作の報酬ルール'),el('p','単品・親 100円 ／ バリエーション子 10円 ／ セット全体 100円','small'));
+  box.append(el('p','照合済み '+money(audit.expected)+'（'+audit.verified+'件）'+(audit.unverified?' ｜ 照合できない明細 '+audit.unverified+'件':''),'small'));
+  if(audit.mismatches.length){const d=el('details',null,'live-warning');d.append(el('summary','台帳との金額差 '+audit.mismatches.length+'件'));table(d,['店舗','商品','外注','台帳','ルール金額'],audit.mismatches.map(x=>[x.store,x.sku,x.worker,money(x.actual),money(x.expected)]));box.append(d)}
+  else box.append(el('p','照合できた明細はルールと一致しています。','small'));
+  root.append(box);
+ }
  if(r.unset||r.warnings.length)root.append(el('p','対象月未設定 '+r.unset+'件、選択月の重複・金額確認 '+r.warnings.length+'件は集計に含めていません。','live-warning'));
  for(const [label,key] of [['外注別','worker'],['店舗別','store'],['業務別','type']]){const group=new Map();for(const x of r.rows){const a=group.get(x[key])||[0,0];a[0]++;a[1]+=x.amount;group.set(x[key],a)}root.append(el('h3',label));table(root,['区分','対象件数','報酬'],[...group].map(([k,v])=>[k,v[0],money(v[1])]))}
  const filter=el('input');filter.placeholder='担当者・店舗・SKUで明細検索';filter.type='search';const details=el('div');const draw=()=>{const q=filter.value.trim().toLowerCase();details.replaceChildren();const rows=r.rows.filter(x=>[x.worker,x.store,x.sku,x.type].some(s=>String(s).toLowerCase().includes(q)));table(details,['担当','店舗','OurSKU','業務','金額','支払状況'],rows.slice(0,100).map(x=>[x.worker,x.store,x.sku,x.type,money(x.amount),x.pay]));if(rows.length>100)details.append(el('p','先頭100件を表示。検索で絞り込めます。','small'))};filter.oninput=draw;root.append(el('h3','支払明細'),filter,details);draw();
