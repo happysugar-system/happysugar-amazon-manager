@@ -115,8 +115,8 @@ function syncQuickCost(){
  part.querySelector('[data-part="unit_yuan"]').value=unit;
  part.querySelector('[data-part="quantity"]').value=qty;
  for(const row of $('quickExtraParts').children){
-  row.part.querySelector('[data-part="unit_yuan"]').value=row.unit.value;
-  row.part.querySelector('[data-part="quantity"]').value=row.qty.value;
+  row.componentCard.querySelector('[data-part="unit_yuan"]').value=row.unit.value;
+  row.componentCard.querySelector('[data-part="quantity"]').value=row.qty.value;
  }
  $('importMultiplier').value=mult;showVariation();quickTypeDisplay();
  const parts=details().parts,n=parts.every(p=>p.unit_yuan!==''&&Number(p.unit_yuan)>0)?importCost(parts,mult):null;
@@ -130,7 +130,7 @@ $('quickType').addEventListener('change',()=>{
  if(!quickMode)return;
  if($('quickType').value!=='set'&&$('quickExtraParts').children.length){
   if(!confirm('追加した構成品を削除して商品タイプを変更しますか？')){$('quickType').value='set';return}
-  for(const row of [...$('quickExtraParts').children])row.part.remove();
+  for(const row of [...$('quickExtraParts').children])row.componentCard.remove();
   $('quickExtraParts').replaceChildren();
  }
  if($('quickType').value==='single'&&Number($('quickQuantity').value)>1)$('quickQuantity').value=1;
@@ -140,7 +140,7 @@ $('quickAddPart').onclick=()=>{
  if(!quickMode||$('quickType').value!=='set'||$('quickExtraParts').children.length>=29)return;
  addPart();const part=$('components').children[$('components').children.length-1];
  const row=el('section',undefined,'quick-part'),heading=el('h4'),grid=el('div',undefined,'grid');
- row.heading=heading;row.part=part;row.append(heading,grid);
+ row.heading=heading;row.componentCard=part;row.append(heading,grid);
  for(const [key,label,qty] of [['unit','仕入単価（元）',false],['qty','構成数量（個）',true]]){
   const l=el('label',label),f=el('input');f.type='number';f.min=qty?'1':'0.01';f.step=qty?'1':'any';f.value=qty?'1':'';f.placeholder=qty?'':'例：2.5';f.addEventListener('input',syncQuickCost);row[key]=f;l.append(f);grid.append(l);
  }
