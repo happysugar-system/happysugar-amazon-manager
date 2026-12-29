@@ -1,5 +1,5 @@
 import {checkRelease} from './app-update.mjs?v=20261229-r5';
-import {portalButton,renderNative} from './native-ui.mjs?v=1';
+import {portalButton,renderNative} from './native-ui.mjs?v=20261229-portal1';
 import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=20261229-editmaster';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
@@ -26,10 +26,10 @@ function workerPanel(root,r){
  const ready=p=>p.loaded&&p.verified&&p.ready===true;
  const filter=el('select');filter.hidden=true;filter.append(new Option('すべて','all'));const n=people.filter(p=>ready(p)&&p.available>0).length;root.append(el('h2','配布できる外注さん '+n+'人'));const grid=el('div',null,'worker-grid');root.append(grid);
  function draw(){grid.replaceChildren();const shown=people.filter(p=>filter.value==='all'||ready(p)).sort((a,b)=>Number(ready(b))-Number(ready(a))||a.name.localeCompare(b.name,'ja'));
- for(const p of shown){const card=el('article',null,'stat batch-card');card.append(el('span',p.type),el('strong',p.name));const rows=(r.batches||[]).filter(b=>b.worker===p.name&&b.work===p.type);const state=!p.loaded?'参照できません':!p.verified?'照合が必要':ready(p)?p.available>0?'次の配布候補':'配布できる案件なし':p.remaining===0&&p.review>0?'納品確認待ち':rows.length?'依頼中':p.remaining?'状態確認が必要':'現在の依頼なし';card.append(el('p',state,'worker-state'+(!p.loaded?' unavailable':!p.verified||p.review?' wait':'')));if(ready(p)&&p.available>0)card.classList.add('ready-card');
+ for(const p of shown){const card=el('article',null,'stat batch-card');card.append(el('span',p.type),el('strong',p.name));const rows=(r.batches||[]).filter(b=>b.worker===p.name&&b.work===p.type);const state=p.retiring?'新規配布停止（過去の報酬は保持）':!p.loaded?'参照できません':!p.verified?'照合が必要':ready(p)?p.available>0?'次の配布候補':'配布できる案件なし':p.remaining===0&&p.review>0?'納品確認待ち':rows.length?'依頼中':p.remaining?'状態確認が必要':'現在の依頼なし';card.append(el('p',state,'worker-state'+(!p.loaded?' unavailable':!p.verified||p.review?' wait':'')));if(ready(p)&&p.available>0)card.classList.add('ready-card');
  if(p.loaded){if(!rows.length)card.append(el('p',p.remaining||p.review?'未完了・確認待ちあり':'残り 0件　｜　納品・修正確認 0件','worker-count'));for(const b of rows)card.append(batchLine(b));}
- const actions=el('div',null,'actions');if(ready(p)&&p.available>0&&distribution(r,p.type)){const a=buttonLink('次の案件を配布',distribution(r,p.type));a.classList.add('dispatch-action');actions.append(a)}if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));card.append(actions);
- const d=el('details',null,'worker-card-details');d.append(el('summary','外注アプリ・その他'));const a=el('div',null,'actions');if(p.loaded)a.append(portalButton(db,p));if(p.book)a.append(buttonLink('既存作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));d.append(a);card.append(d);grid.append(card)}
+ const actions=el('div',null,'actions');if(ready(p)&&p.available>0&&distribution(r,p.type)){const a=buttonLink('次の案件を配布',distribution(r,p.type));a.classList.add('dispatch-action');actions.append(a)}if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));if(p.loaded&&!p.retiring)actions.append(portalButton(db,p));card.append(actions);
+ const d=el('details',null,'worker-card-details');d.append(el('summary','外注アプリ・その他'));const a=el('div',null,'actions');if(p.book)a.append(buttonLink('既存作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));d.append(a);card.append(d);grid.append(card)}
  if(!shown.length)grid.append(el('p','該当する外注さんはいません。','empty-state'))}
  filter.onchange=draw;draw();
 }
@@ -173,3 +173,4 @@ document.addEventListener('visibilitychange',refreshVersion);window.addEventList
 async function auth(){try{const {data:{user},error}=await db.auth.getUser();if(error||!user)throw Error('ログインが必要です。業務アプリからログインしてください。');const {data:p,error:pe}=await db.from('staff_profiles').select('role,active,display_name').eq('user_id',user.id).maybeSingle();if(pe||!p?.active||p.role!=='admin'||p.display_name==='スタッフテスト')throw Error('現時点では既存管理者のみ実データを参照できます。');const scope=await db.functions.invoke('hs-outsourcing-read',{body:{mode:'staff_scope'}});if(scope.error||!scope.data||scope.data.message)throw Error('担当店舗を取得できませんでした。再読み込みしてください。');ownStore=['HAPPYSUGAR','Akaaka','SunnyGlow'].includes(scope.data.defaultStore)?scope.data.defaultStore:'';allStores=!ownStore;$('store').value=ownStore;authId=user.id;$('authMessage').hidden=true;$('app').hidden=false;updateScope();load()}catch(e){$('authMessage').replaceChildren(el('span',e.message+' '),link('業務アプリへ','../portal.html'));$('app').hidden=true}}
 db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(authId&&session?.user?.id!==authId)){generation++;authId='';$('result').replaceChildren();$('app').hidden=true;$('authMessage').hidden=false;$('authMessage').textContent='ログインが必要です。業務アプリへ戻ってください。'}});
 auth();
+
