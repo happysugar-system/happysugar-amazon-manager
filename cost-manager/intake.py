@@ -2,7 +2,7 @@
 No connection, no AI, no edits. Produces candidate JSON; never confirms a cost.
 Run: python intake.py file1.xlsx file2.xls file3.pdf > candidates.json
 """
-import csv, hashlib, io, json, re, sys, unicodedata
+import csv, hashlib, io, json, re, sys, unicodedata, zipfile
 from pathlib import Path
 
 def norm(value):
@@ -10,7 +10,7 @@ def norm(value):
 
 def rows_from_file(path):
     suffix=path.suffix.lower()
-    if suffix=='.xlsx':
+    if suffix in ('.xlsx','.xls') and zipfile.is_zipfile(path):
         import openpyxl
         with path.open('rb') as fd:
             book=openpyxl.load_workbook(fd,read_only=True,data_only=True)
@@ -36,6 +36,8 @@ def rows_from_file(path):
 def inspect_table(rows):
     for i,row in enumerate(rows[:40]):
         h=[norm(c) for c in row]
+        if 'NO' in h and 'ASIN' in h and '注文数量' in h:
+            return {'kind':'発注明細','rowCount':sum(1 for r in rows[i+1:] if r and re.fullmatch(r'\d+',norm(r[0])))}
         if '注文番号' not in h: continue
         if '出荷数' in h and '商品番号' in h:
             kind='配送依頼書・出荷明細'
