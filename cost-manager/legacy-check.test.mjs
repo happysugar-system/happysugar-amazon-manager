@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {auditLegacy} from './legacy-check.mjs';
+const s={account:'Akaaka',tracking:'TEST-1',order:'TEST-O',ordinal:1,delivery:'TEST-P',asin:'TEST-ASIN',quantity:10,purchased:10,unit:2,domestic:1,option:0,rate:25,agency:0,other:0,international:10};
+const c={...s,unitYen:50,domestic:25,option:0,agency:0,other:0,duty:10,vat:20,localVat:5,customsAgency:30,international:100,total:690};
+test('正常行の旧費用合計一致',()=>assert.equal(auditLegacy([s],[c]).ready,true));
+test('取込時刻だけ異なる同一行を検出',()=>{const a=auditLegacy([s,{...s,imported:'different'}],[c]);assert.equal(a.counts.duplicates,1);assert.equal(a.ready,false)});
+test('数量差のある同一キーは競合',()=>assert.equal(auditLegacy([s,{...s,quantity:9}],[c]).counts.conflicts,1));
+test('未計上と孤立原価を検出',()=>{const a=auditLegacy([s],[{...c,ordinal:2}]);assert.equal(a.counts.missingCosts,1);assert.equal(a.counts.orphanCosts,1)});
+test('店舗を越えて一致させない',()=>assert.equal(auditLegacy([s],[{...c,account:'HAPPYSUGAR'}]).counts.missingCosts,1));
+test('単価・税・合計が欠けた行を確定しない',()=>assert.equal(auditLegacy([s],[{...c,vat:null}]).counts.invalidAmounts,1));
+test('重複費用を検出',()=>assert.equal(auditLegacy([s],[c,{...c}]).counts.duplicateCosts,1));
+test('ASIN不一致を検出',()=>assert.equal(auditLegacy([s],[{...c,asin:'OTHER'}]).counts.identityMismatch,1));
+test('追跡番号がない行は出荷未確定として保留',()=>{const a=auditLegacy([{...s,tracking:''}],[]);assert.equal(a.counts.untracked,1);assert.equal(a.counts.missingCosts,0);assert.equal(a.ready,false)});
