@@ -4,6 +4,11 @@ export const BOOKS=Object.freeze({
  SunnyGlow:{name:'坂井',id:'1RwbWj4noiRSLVcdOZ4pifa9CU25nTJ7bXjqiO6cMYE0',sheet:1858015726}
 });
 export const TAB='リサーチ（自社管理）';
+export const IMAGE_HEADER='競合画像';
+export function imageFormula(c,image){
+ if(!/^[A-Z0-9]{10}$/.test(c.asin||'')||image?.asin!==c.asin||typeof image?.url!=='string')return '';
+ try{const u=new URL(image.url);if(u.protocol!=='https:'||u.username||u.password||u.port||!/(^|\.)(media-amazon\.com|ssl-images-amazon\.com)$/.test(u.hostname)||u.href.length>1500||/["\\\r\n]/.test(u.href))return '';return '=IMAGE("'+u.href+'",1)'}catch{return ''}
+}
 export function bookFor(profile,access,store){
  if(!profile?.active||!Object.hasOwn(BOOKS,store))return null;
  const b=BOOKS[store];return (profile.display_name===b.name&&access?.store===store)||(profile.display_name==='さち'&&access?.all_stores===true)?b:null;
@@ -37,12 +42,12 @@ export function plan(rows,records){
  // Ignore unselected checkbox and array-spill columns only; other existing cells reserve their row.
  let last=1;rows.slice(1).forEach((r,i)=>{if(r.some((v,j)=>j!==0&&!formula.has(j)&&filled(v)))last=i+2});
  const writes=[],done=[];
- for(const {c,d} of records){
+ for(const {c,d,image} of records){
   const projected=project(c,d),markers=projected.map((_,i)=>'【アプリ提出済 '+c.id+':'+(i+1)+'】');
   const hits=markers.map(m=>rows.flatMap((r,i)=>str(r[map['メモ']]).includes(m)?[i+1]:[]));
   if(hits.some(x=>x.length)){if(hits.every(x=>x.length===1)&&str(rows[hits[0][0]-1]?.[map.OurSKU])===d.our_sku){done.push({id:c.id,row:hits[0][0]});continue}throw Error('partial existing mirror')}
   if(rows.some(r=>str(r[map.OurSKU])===d.our_sku))throw Error('legacy SKU already exists');
-  let start=last+1;for(const data of projected){const cells=Object.entries(data).flatMap(([k,v])=>Object.hasOwn(map,k)&&filled(v)?[{column:map[k],value:v}]:[]);writes.push({row:++last,cells});}
+  let start=last+1;for(const data of projected){const cells=Object.entries(data).flatMap(([k,v])=>Object.hasOwn(map,k)&&filled(v)?[{column:map[k],value:v}]:[]);if(data['競合URL（Amazon）']&&Object.hasOwn(map,IMAGE_HEADER)){const f=imageFormula(c,image);if(f)cells.push({column:map[IMAGE_HEADER],value:f,formula:true})}writes.push({row:++last,cells});}
   done.push({id:c.id,row:start});
  }
  return {writes,done,last};
