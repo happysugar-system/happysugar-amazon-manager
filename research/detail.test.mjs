@@ -3,3 +3,7 @@ test('30x quantity and set components',()=>{assert.equal(importCost([{unit_yuan:
 
 import {supplierOptions,defaultSupplierOptions,optionNumbers,memoRequired} from './detail.mjs';
 test('Rakumart defaults, numbering and memo requirements',()=>{assert.equal(supplierOptions.length,21);assert.equal(defaultSupplierOptions(1),'1');assert.equal(defaultSupplierOptions(2),'1,8');assert.deepEqual(optionNumbers('8,1、8'),[1,8]);assert.equal(optionNumbers('old custom'),null);assert.equal(memoRequired('1,8'),false);assert.equal(memoRequired('1,10'),true)});
+
+import {sameVariation,supplierLinkError} from './detail.mjs';
+test('same ASIN exception scoped to owner store and UUID group',()=>{const a={owner_id:'a',store:'HAPPYSUGAR',research_details:{type:'variation',variation_group:'12345678-1234-1234-1234-123456789abc'}};assert.equal(sameVariation(a,structuredClone(a)),true);assert.equal(sameVariation(a,{...a,store:'Akaaka'}),false);assert.equal(sameVariation(a,{...a,owner_id:'b'}),false);assert.equal(sameVariation(a,{...a,research_details:{type:'single'}}),false)});
+test('URL2 must have purpose and its own color/size; image links remain optional',()=>{assert.ok(supplierLinkError([{supplier_url2:'https://detail.1688.com/offer/1.html'}]));assert.equal(supplierLinkError([{supplier_url2:'https://detail.1688.com/offer/1.html',supplier_url2_purpose:'image',color2:'黒',size2:'なし'}]),'');assert.ok(supplierLinkError([{image_reference_color:'赤'}]));assert.equal(supplierLinkError([{image_reference_url:'https://detail.1688.com/offer/2.html'}]),'')});
