@@ -19,6 +19,12 @@ class AuditTest(unittest.TestCase):
     def test_mismatch(self):
         x=self.inspect({self.k:[dict(asin='OTHER',quantity=20,unit=3)]})
         for k in ['asinMismatch','quantityMismatch','unitMismatch']:self.assertEqual(x['counts'][k],1)
+    def test_unlabelled_component_requires_group_evidence(self):
+        self.d['rows'][0]['asin']=''
+        x=self.inspect({self.k:[dict(self.r,asin='')]})
+        self.assertEqual(x['counts']['asinMissing'],1)
+        self.assertNotIn('asinMismatch',x['counts'])
+        self.assertEqual(x['status'],'要確認')
     def test_duplicate_delivery(self):
         self.d['rows']*=2;self.assertEqual(self.inspect({self.k:[self.r]})['counts']['duplicate'],1)
 if __name__=='__main__':unittest.main()
