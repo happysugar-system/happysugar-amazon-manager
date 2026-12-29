@@ -1,4 +1,4 @@
-import {statuses,slots,checks,workers,demoJobs,visible,transition,missing} from './model.mjs';
+import {statuses,slots,checks,workers,demoJobs,visible,transition,missing,batchAssign} from './model.mjs';
 const $=id=>document.getElementById(id),role=document.body.dataset.role,key='hs-image-demo-v1';
 let jobs;try{jobs=JSON.parse(sessionStorage.getItem(key))||demoJobs()}catch{jobs=demoJobs()}let selected='';
 const actor=()=>({role,name:role==='staff'?'スタッフテスト':$('actor').value});
@@ -23,4 +23,5 @@ if(['submitted','approved'].includes(j.status)||(role==='staff'&&j.status==='rev
 if(role==='staff'&&j.status==='submitted'){d.append(el('h3','スタッフ確認'));const c=[];for(const v of checks){const l=el('label',undefined,'tick'),x=el('input');x.type='checkbox';l.append(x,document.createTextNode(v));d.append(l);c.push([v,x])}const reason=field(d,'修正指示（差し戻す場合）','textarea'),actions=el('div',undefined,'actions');btn(actions,'修正依頼',()=>{if(confirm('外注へ修正を依頼しますか？'))apply(j,'revise',{reason:reason.value})},'danger');btn(actions,'承認する',()=>{if(confirm('納品内容を承認しますか？（実際の登録は行いません）'))apply(j,'approve',{review:c.filter(([,x])=>x.checked).map(([v])=>v)})});d.append(actions)}
 if(j.status==='approved')d.append(el('p','承認済み（デモ）。本番のAmazon登録への送信は行いません。','info'));d.append(el('h3','作業履歴'));if(!j.history.length)d.append(el('p','まだ履歴はありません','muted'));for(const h of [...j.history].reverse())d.append(el('div',new Date(h.time).toLocaleString('ja-JP')+'｜'+h.actor+'｜'+statuses[h.from]+' → '+statuses[h.to]+(h.reason?'｜'+h.reason:''),'history'))}
 const jsku=j=>'OurSKU：'+j.sku;
+if(role==='staff'){const root=$('batch');root.append(el('h3','一括配布'));const fields=el('div',undefined,'batch-fields'),l=el('label','担当者'),s=el('select');option(s,'','選択してください');workers.forEach(w=>option(s,w));l.append(s);fields.append(l);const n=field(fields,'配布件数','number','1'),days=field(fields,'納期までの日数','number','5');btn(fields,'一括配布する',()=>{try{const next=batchAssign(jobs,actor(),{worker:s.value,count:Number(n.value),days:Number(days.value),store:$('store').value});if(!confirm(s.value+'へ'+n.value+'件配布しますか？（店舗フィルター対象）'))return;jobs=next;save();render();say('一括配布しました（デモ）')}catch(e){say(e.message)}});root.append(fields)}
 render();
