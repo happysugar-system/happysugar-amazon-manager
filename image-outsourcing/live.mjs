@@ -1,4 +1,4 @@
-import {checkRelease} from './app-update.mjs?v=20261229-r4';
+import {checkRelease} from './app-update.mjs?v=20261229-r5';
 import {portalButton,renderNative} from './native-ui.mjs?v=1';
 import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=20261229-editmaster';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
@@ -20,6 +20,8 @@ const distribution=(r,type)=>type==='画像編集'?r.distribution?.edit:r.distri
 function workerPanel(root,r){
  const available=el('div',null,'live-fee-totals');
  for(const [label,count] of [['画像外注に配布できる案件',r.dispatchAvailable?.image],['編集外注に配布できる案件',r.dispatchAvailable?.edit]]){const c=el('div',null,'stat');c.append(el('span',label),el('strong',Number.isInteger(count)?count+'件':'確認中'));available.append(c)}root.append(available);
+ const source=r.dispatchAudit?.image;
+ if(source){const audit=el('details',null,'live-warning');audit.append(el('summary','画像制作マスター 未配布 '+source.masterRows+'行 ／ 配布可能 '+source.available+'案件'+(source.held.length?' ／ 要確認 '+source.held.length+'行':'')));if(source.held.length)table(audit,['マスター行','SKU','確認理由'],source.held.map(x=>[x.row,x.sku,x.reason]));root.append(audit)}
  const people=r.people.filter(p=>p.state==='稼働中');
  const ready=p=>p.loaded&&p.verified&&p.ready===true;
  const filter=el('select');filter.hidden=true;filter.append(new Option('すべて','all'));const n=people.filter(p=>ready(p)&&p.available>0).length;root.append(el('h2','配布できる外注さん '+n+'人'));const grid=el('div',null,'worker-grid');root.append(grid);
@@ -108,6 +110,7 @@ function jobsResult(r){
   const d=el('details');d.append(el('summary','商品詳細・その他'));const dl=el('dl');for(const [k,v] of [['JAN',j.jan],['バリエーション親SKU',j.group],['セットキー',j.setKey],['構成役割',j.role],['バリエーション',j.variation],['数量',j.quantity],['履歴区分',j.legacyArchive],['元の作業状況',j.status],['リサーチ連携',j.researchStatus],['登録アプリ',j.registration],['Amazon照合',j.catalogConflict?'SKU・JAN・ASINの照合が必要':j.catalogState],['要確認理由',j.queue==='attention'?(j.existingDelivery?'完成画像らしいファイルあり：スタッフ確認が必要':j.legacyUnknown?'作業日の確認が必要':j.catalogConflict?'商品情報の一致を確認':j.work==='画像編集'&&j.review==='OK'?'確認OKと編集未完了の記録が矛盾':j.status==='完了'&&j.review==='OK'?'送信記録・完成画像が未確認':'担当者・作業状況を確認'):''],['ASIN',j.asin],['画像送信',j.imageSent],['編集送信',j.editSent],['スタッフ確認日',j.staffCompletedAt],['外注完了日',j.outsourceCompletedAt],['確認結果',j.review],['NG事項',j.notes],['修正内容',j.repair]])pair(dl,k,v);d.append(dl);
   const links=el('div',null,'actions');if(roomLink(person))links.append(link('Chatwork',roomLink(person)));if(j.sourceBook)links.append(link('既存作業一覧',existing));links.append(link('登録アプリで確認','../'));if(j.researchId)links.append(link('リサーチアプリ','../research/'));if(j.competitorAsin&&!safeAmazonImage(j.competitorImage)&&!imageMemo.has(j.competitorAsin))links.append(imageFetch(j,p));d.append(links);
   if(j.supplier||j.supplier2||j.additionalSuppliers?.length){const ld=el('dl');pair(ld,'仕入れ先①',[j.supplier,j.supplierColor,j.supplierSize].filter(Boolean).join(' / '));pair(ld,'仕入れ先②',j.supplier2);for(const s of j.additionalSuppliers||[])pair(ld,(s.purpose||'用途未分類')+'・構成 '+(s.component||'—'),[s.url,s.color,s.size].filter(Boolean).join(' / '));d.append(ld)}
+  if(j.setComponents?.length){const part=el('div');part.append(el('h3','セット構成'));table(part,['構成','SKU','数量'],j.setComponents.map(x=>[x.role,x.sku,x.quantity]));d.append(part)}
   card.append(d);container.append(card);
  }
  }
@@ -115,8 +118,8 @@ function jobsResult(r){
  $('paging').hidden=r.count<=50;$('prev').disabled=page===0;$('next').disabled=(page+1)*50>=r.count;$('page').textContent=(page*50+1)+'〜'+Math.min(r.count,(page+1)*50)+' / '+r.count;
 }
 function feeResult(r){const root=$('result');root.replaceChildren();$('paging').hidden=true;const cards=el('div',null,'live-fee-totals');for(const [k,v] of [['対象月の外注費',r.total],['支払済',r.paid],['支払前・保留',r.total-r.paid]]){const card=el('div',null,'stat');card.append(el('span',k),el('strong',money(v)));cards.append(card)}root.append(cards);const detailBox=el('details',null,'fee-details');detailBox.append(el('summary','精算・照合の詳細'),el('p','未払い '+money(r.unpaid)+' ／ 保留 '+money(r.other)+' ／ 台帳未反映 '+money(r.unposted||0),'small'));if(r.feeSync?.error)root.append(el('p','精算台帳への反映確認：'+r.feeSync.error,'live-warning'));
- const reconciliation=(r.workLogAudit||[]).filter(x=>!x.matched||x.duplicates);
- if(reconciliation.length){const box=el('section',null,'rate-audit');box.append(el('h3','作業ログ・精算台帳の照合'));table(box,['外注','作業ログ（重複除外）','精算台帳','状況'],reconciliation.map(x=>[x.worker,money(x.logAmount),money(x.ledgerAmount),x.invalid?'要確認':x.matched?'重複 '+x.duplicates+'件除外':'金額・明細の差を確認']));box.append(el('p','精算済みの金額は自動修正しません。','small'));root.append(box)}
+ const reconciliation=(r.workLogAudit||[]).filter(x=>!x.matched||x.duplicates||x.details?.length);
+ if(reconciliation.length){const box=el('section',null,'rate-audit');box.append(el('h3','作業ログ・精算台帳の照合'));table(box,['外注','作業ログ（重複除外）','精算台帳','状況'],reconciliation.map(x=>[x.worker,money(x.logAmount),money(x.ledgerAmount),x.invalid?'要確認':x.matched?(x.duplicates?'重複 '+x.duplicates+'件除外':'内訳照合済み'):'金額・明細の差を確認']));const diffs=reconciliation.flatMap(x=>(x.details||[]).map(d=>({worker:x.worker,...d})));if(diffs.length){const d=el('details',null,'live-warning');d.append(el('summary','明細の原因 '+diffs.length+'件'));table(d,['外注','SKU','作業ログ','台帳','原因'],diffs.map(x=>[x.worker,x.sku,money(x.logAmount),x.ledgerAmount===null?'要確認':money(x.ledgerAmount),x.reason]));box.append(d)}box.append(el('p','精算済みの金額は自動修正しません。','small'));root.append(box)}
  const audit=r.rateAudit;if(audit){
   const box=el('section',null,'rate-audit');box.append(el('h3','画像制作の報酬ルール'),el('p','単品・親 100円 ／ バリエーション子 10円 ／ セット全体 100円','small'));
   box.append(el('p','照合済み '+money(audit.expected)+'（'+audit.verified+'件）'+(audit.unverified?' ｜ 照合できない明細 '+audit.unverified+'件':''),'small'));
