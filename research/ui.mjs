@@ -442,8 +442,8 @@ async function qaAction(action){
  if(data.status==='complete'){
   const names={single:'単品',set:'セット',variation:'バリエーション'};
   const lines=data.results.map(r=>names[r.type]+'：OK ／ '+(r.parent?'親 '+r.parent+' ／ 子 '+r.children.map(c=>c.sku).join('・'):r.sku)+' ／ スタッフ '+r.staff+'行・画像 '+r.images+'行・リンクアップ '+r.support+'行');
-  out.textContent='3種類の連携テスト成功\n'+lines.join('\n')+'\nSupabase・Googleテストブック '+data.verifiedTabs+'タブの読み戻しOK\nテストデータ削除：'+(data.cleanup.db&&data.cleanup.sheets?'確認済み':'要確認')+(data.cleanup.trashed?'（テストブックをゴミ箱へ移動済み）':'（空のテストブックが残っています）')+'\n本番SKU・JAN・案件配布は未変更。旧GASの提供済みコードを隔離して実行する検証です。';
- }else if(data.status==='cleaned')out.textContent='テストデータ削除確認済み。'+(data.cleanup?.trashed?'':'空のテストブックが残っている場合があります。');
+  out.textContent='3種類の連携テスト成功\n'+lines.join('\n')+'\nSupabase・Googleテストブック '+data.verifiedTabs+'タブの読み戻しOK\nテストデータ削除：'+(data.cleanup.db&&data.cleanup.sheets?'確認済み':'要確認')+(data.cleanup.reusable?'（専用ブックは空欄に戻して再利用）':data.cleanup.trashed?'（テストブックをゴミ箱へ移動済み）':'（空のテストブックが残っています）')+'\n本番SKU・JAN・案件配布は未変更。旧GASの提供済みコードを隔離して実行する検証です。';
+ }else if(data.status==='cleaned')out.textContent='テストデータ削除確認済み。'+(data.cleanup?.reusable?' 専用ブックを空欄に戻しました。':data.cleanup?.trashed?'':'空のテストブックが残っている場合があります。');
  else out.textContent=(data.stage?data.stage+'：':'')+(data.message||'テスト未完了。')+(data.cleanup?.db&&data.cleanup?.sheets?' テストデータ削除済み。':'');
 }
 $('qaRun').onclick=()=>{if(qaAdmin&&confirm('本番と分離したテスト専用の3種類を実行しますか？ 確認後にテストデータを削除します。'))return run(()=>qaAction('run'))};
