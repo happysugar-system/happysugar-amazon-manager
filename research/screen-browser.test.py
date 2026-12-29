@@ -12,7 +12,7 @@ with sync_playwright() as p:
  const p={asin:'B012345678',title:'検証候補',price:2000,offerCount:2,priority:80,keyword:'収納',packageWeightG:100,maxSideCm:20,market:{resultCount:100,maxBrandShare:.3,sampleSize:10,brandCount:7},ranks:[{kind:'displayGroup',rank:100,category:'ホーム'}],keepa:{lastUpdate:now,avgNewPrice90:1900,avgNewOffers90:2,amazonOffer:false,rankDrops30:20,rating:4.1,ratingCount:60,ratingDate:now}};
  const row={started_at:now,status:'complete',terms:['収納'],summary:{keepaStatus:'complete',keepaTokens:4},proposals:[p,{...p,asin:'B012345679',title:'条件外候補',price:900},{...p,asin:'B012345670',title:'未取得候補',keepa:null}]};
  const archive=Array.from({length:26},(_,i)=>({asin:'B'+String(i).padStart(9,'0'),proposal:{...p,asin:'B'+String(i).padStart(9,'0'),title:'蓄積 '+i},first_seen:now,last_seen:now}));
- const db={from(table){const chain={select(){return chain},eq(){return chain},order(){return chain},limit(){return chain},range(a,b){return Promise.resolve({data:archive.slice(a,b+1)})},single(){return Promise.resolve({data:settings})},maybeSingle(){return Promise.resolve({data:row})}};return chain}};
+ const db={from(table){let selection;const chain={select(cols){selection=cols;return chain},eq(){return chain},order(){return selection==='store'?Promise.resolve({data:[{store:'HAPPYSUGAR'}]}):chain},limit(){return chain},range(a,b){return Promise.resolve({data:archive.slice(a,b+1)})},single(){return Promise.resolve({data:settings})},maybeSingle(){return Promise.resolve({data:row})}};return chain}};
  await initAuto({db,admin:true,run:fn=>fn(),use:r=>{document.body.dataset.selected=r.asin}});
  }""")
  assert page.locator('#autoResults article').count()==25

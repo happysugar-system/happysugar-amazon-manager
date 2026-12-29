@@ -37,26 +37,34 @@ async function authorize(req:Request,s:ReturnType<typeof service>){
   const data=await s.rest('hs_research_auto_secret?select=sha256&id=eq.1');const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(cron)))).map(b=>b.toString(16).padStart(2,'0')).join('');
   const expected=data?.[0]?.sha256;if(typeof expected!=='string'||expected.length!==digest.length)return null;
   let mismatch=0;for(let i=0;i<digest.length;i++)mismatch|=digest.charCodeAt(i)^expected.charCodeAt(i);
-  return mismatch===0?'daily':null;
+  return mismatch===0?{kind:'daily',store:null}:null;
  }
  const auth=req.headers.get('Authorization')||'';if(!auth.startsWith('Bearer '))return null;
  const headers={apikey:env('SUPABASE_ANON_KEY'),Authorization:auth};
  let u;try{u=await json(s.base+'/auth/v1/user',{headers})}catch{return null}
  if(typeof u.id!=='string')return null;
  const p=await json(s.base+'/rest/v1/staff_profiles?select=active,display_name&user_id=eq.'+encodeURIComponent(u.id),{headers});
- return p.length===1&&p[0].active&&p[0].display_name!=='スタッフテスト'?'manual':null;
+ if(p.length!==1||!p[0].active||p[0].display_name==='スタッフテスト')return null;
+ const mapping=await s.rest('hs_research_hint_staff?select=store,all_stores&user_id=eq.'+encodeURIComponent(u.id));
+ if(mapping.length!==1)return null;
+ const body=await req.json().catch(()=>({}));const requested=body?.store;
+ const store=mapping[0].all_stores?(requested||'HAPPYSUGAR'):mapping[0].store;
+ if(!['HAPPYSUGAR','Akaaka','SunnyGlow'].includes(store)||(!mapping[0].all_stores&&requested&&requested!==store))return null;
+ return {kind:'manual',store};
 }
 Deno.serve(async req=>{
  if(req.method==='OPTIONS')return new Response(null,{headers:cors});
  if(req.method!=='POST')return reply({error:'method'},405);
  let id:string|null=null;let s:ReturnType<typeof service>|null=null;
  try{
-  s=service();const kind=await authorize(req,s);if(!kind)return reply({error:'unauthorized'},401);
-  const cfg=parseSettings((await s.rest('hs_research_auto_settings?select=*&id=eq.1'))[0]);
-  id=await s.rest('rpc/hs_research_auto_claim',{method:'POST',body:JSON.stringify({p_kind:kind})});
-  if(!id)return reply({error:'limit',message:'自動検索が実行中、停止中、または本日の上限に達しました。'},429);
-  const history=await s.rest('hs_research_auto_runs?'+new URLSearchParams({select:'terms',id:'neq.'+id,terms:'neq.{}',order:'started_at.desc,id.desc',limit:'1'}));
-  const terms=chooseTerms(cfg,kind,new Date(),history?.[0]?.terms||[]);const {keywords,enabled,id:settingsId,...criteria}=cfg;
+  s=service();const access=await authorize(req,s);if(!access)return reply({error:'unauthorized'},401);
+  const {kind}=access;
+  const claimed=await s.rest('rpc/hs_research_hint_claim',{method:'POST',body:JSON.stringify({p_kind:kind,p_store:access.store})});
+  if(!claimed?.id)return reply({error:'limit',message:'自動検索が実行中、停止中、または本日の担当店舗・全体の上限に達しました。'},429);
+  id=claimed.id;const store=claimed.store;
+  const cfg=parseSettings((await s.rest('hs_research_hint_settings?'+new URLSearchParams({select:'*',store:'eq.'+store})))[0]);
+  const history=await s.rest('hs_research_auto_runs?'+new URLSearchParams({select:'terms',store:'eq.'+store,id:'neq.'+id,terms:'neq.{}',order:'started_at.desc,id.desc',limit:'1'}));
+  const terms=chooseTerms(cfg,kind,new Date(),history?.[0]?.terms||[]);const {keywords,enabled,id:settingsId,store:settingsStore,...criteria}=cfg;
   await patch(s,id,{terms,criteria});
   let last=0;let upstream=0;let cacheHits=0;let errors=0;let stop=false;
   const summary:any={catalogItems:0,duplicate:0,rank:0,size:0,unknownSize:0,price:0,offers:0,unknownPrice:0,priceChecked:0};
@@ -87,7 +95,8 @@ Deno.serve(async req=>{
   if(asins.length){const filter='in.('+asins.join(',')+')';
    const existing=await s.rest('oem_amazon_listings?'+new URLSearchParams({select:'asin',asin:filter}));
    const candidates=await s.rest('hs_research_candidates?'+new URLSearchParams({select:'asin',asin:filter}));
-   excluded=[...existing,...candidates].map(x=>x.asin);}
+   const assigned=await s.rest('hs_research_hint_archive?'+new URLSearchParams({select:'asin',asin:filter}));
+   excluded=[...existing,...candidates,...assigned].map(x=>x.asin);}
   const unique=uniqueRows(rows,excluded);summary.duplicate=rows.length-unique.length;
   const qualifying=unique.filter(row=>{const reason=prefilter(row,cfg);if(reason){summary[reason]++;return false}return true;});
   // Avoid interpreting cross-category rank as a sales forecast. Prioritize known sizing, then rank evidence.
@@ -128,7 +137,7 @@ Deno.serve(async req=>{
   proposals.sort((a,b)=>b.priority-a.priority||a.asin.localeCompare(b.asin));
   Object.assign(summary,{eligibleBeforePrice:qualifying.length,notPriceChecked:qualifying.length-summary.priceChecked,apiCalls:upstream,cacheHits,errors});
   const status=errors?(summary.catalogItems?'partial':'failed'):'complete';
-  await patch(s,id,{status,summary,proposals,finished_at:new Date().toISOString()});
-  return reply({id,status,count:proposals.length,summary});
+  const accepted=await s.rest('rpc/hs_research_hint_publish',{method:'POST',body:JSON.stringify({p_id:id,p_status:status,p_summary:summary,p_proposals:proposals})});
+  return reply({id,status,count:accepted.length,store});
  }catch(e){console.warn('auto research failed',(e as any)?.status||'internal');if(s&&id)try{await patch(s,id,{status:'failed',finished_at:new Date().toISOString(),summary:{error:'自動検索を完了できませんでした'}})}catch{};return reply({error:'unavailable'},502);}
 });
