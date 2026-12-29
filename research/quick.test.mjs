@@ -44,9 +44,14 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  await $('quickCalculate').onclick();assert.equal(calls.length,4);assert.equal(calls[3].price,1700);
  $('quickNext').onclick();assert.equal($('detailEntry').hidden,false);assert.equal($('quickEntry').hidden,true);
  const r=vm.runInContext('record()',context);
- assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);assert.equal(r.research_details.keepa_market.ratingCount,87);
+ assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.parts[0].option,'1,8');assert.equal(r.research_details.parts[0].option_auto,'1');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);assert.equal(r.research_details.keepa_market.ratingCount,87);
+ const card=$('components').firstElementChild;const flatten=n=>[n,...n.children.flatMap(flatten)];
+ const nodes=flatten(card),options=nodes.filter(n=>n.type==='checkbox');assert.equal(options.length,21);assert.equal(options[0].checked,true);assert.equal(options[7].checked,true);assert.equal(nodes.find(n=>n.textContent==='仕入れ先の追加情報').hidden,false);
+ options[1].checked=true;options[1].onchange();assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1,2,8');assert.equal(vm.runInContext('record().research_details.parts[0].option_auto',context),'0');card.querySelector('[data-part="quantity"]').value='1';card.syncOptions();assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1,2,8');
+ card.querySelector('[data-part="quantity"]').value='4';card.syncOptions();
+ 
  $('productType').value='variation';vm.runInContext('showVariation()',context);const group=$('variationGroup').value;assert.match(group,/^[a-f0-9-]{36}$/);vm.runInContext('showVariation()',context);assert.equal($('variationGroup').value,group);assert.equal($('variationInfo').hidden,false);assert.equal($('addComponent').hidden,true);assert.equal(vm.runInContext('record().research_details.parts[0].quantity',context),'4');$('productType').value='set';vm.runInContext('showVariation()',context);assert.equal($('addComponent').hidden,false);
- vm.runInContext('edit()',context);$('f_asin').input('B012345679');$('quickUnit').input('3');await $('quickCalculate').onclick();
+ vm.runInContext('edit()',context);assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1');$('f_asin').input('B012345679');$('quickUnit').input('3');await $('quickCalculate').onclick();
  assert.match($('message').textContent,/販売予定価格を入力/);assert.match($('calcEmpty').textContent,/未計算/);
  $('f_price').input('1600');await $('quickCalculate').onclick();assert.match($('profitTarget').textContent,/35%達成/);
  $('f_asin').input('B012345680');assert.equal($('f_price').value,'');assert.match($('calcEmpty').textContent,/未計算/);

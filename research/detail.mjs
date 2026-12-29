@@ -10,3 +10,14 @@ export function detailValidation(d){
  if(d.parts.some(p=>!Number.isInteger(Number(p.quantity))||Number(p.quantity)<1))return '構成数量は1以上の整数にしてください。';
  return '';
 }
+
+export const supplierOptions=[
+ [1,'商品ラベル貼り付け'],[2,'詳細検品'],[3,'通常OPP袋入れ替え'],[4,'織りネーム・洗濯タグ縫い付け'],[5,'織りネーム・洗濯タグ取り外し'],[6,'下げ札取り付け'],[7,'下げ札取り外し'],[8,'商品セット化作業'],[9,'写真撮影'],[10,'チラシ/感謝手紙など作成'],[11,'プチプチ梱包'],[12,'アイロン掛け'],[13,'別注折りたたみパッケージへの入替'],[14,'クッション包装'],[15,'角折りOPP梱包'],[16,'チラシ・感謝手紙など印刷物入れ（1種類のみ）'],[17,'検針サービス（大型バッグ）'],[18,'検針サービス（小型バッグ）'],[19,'シュリンク包装'],[20,'圧縮包装（袋別途費用）'],[21,'通電検査']
+];
+export const defaultSupplierOptions=quantity=>Number(quantity)>=2?'1,8':'1';
+export function optionNumbers(value){
+ const raw=String(value??'').trim();if(!raw)return [];
+ const parts=raw.split(/[,、，]/).map(x=>x.trim());
+ return parts.every(x=>/^(?:[1-9]|1[0-9]|2[01])$/.test(x))?[...new Set(parts.map(Number))].sort((a,b)=>a-b):null;
+}
+export const memoRequired=value=>optionNumbers(value)?.some(n=>[4,6,10,13,16].includes(n))||false;
