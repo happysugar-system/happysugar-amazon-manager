@@ -7,14 +7,14 @@
 <nav aria-label="画面"><button id="tab-list" aria-selected="true">原価一覧</button><button id="tab-docs" aria-selected="false">書類取り込み・確認</button></nav>
 <p id="error" role="alert" hidden></p>
 <section id="list" class="panel">
-<h2>原価一覧</h2><p class="muted" id="period" hidden></p><div class="filters"><select id="account" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select><input id="search" type="text" placeholder="SKU・追跡番号で検索" aria-label="検索"></div>
+<h2>原価一覧</h2><p class="muted" id="period" hidden></p><div class="filters"><select id="account" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select><select id="range" aria-label="集計期間"><option value="90">直近90日</option><option value="all">全期間</option></select><input id="search" type="text" placeholder="SKU・追跡番号で検索" aria-label="検索"></div>
 <div class="metrics"><div class="metric"><small>計算済みの商品</small><b id="count">0</b></div><div class="metric"><small>書類・明細の要確認</small><b id="pending">0</b></div></div>
 <div id="empty"><p>まず書類取り込みからデータを読み込んでください。</p><button id="to-docs" class="primary">書類取り込みへ</button></div>
-<div class="scroll" id="results" hidden><table><thead><tr><th>店舗 / SKU</th><th>最終出荷日</th><th>販売数</th><th>3か月平均原価</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="scroll" id="results" hidden><table><thead><tr><th>店舗 / SKU</th><th>最終出荷日</th><th>販売数</th><th>販売1単位の平均原価</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 </section>
 <section id="docs" class="panel" hidden>
-<h2>書類取り込み・確認</h2><p class="muted">検証版では、裏側で取り込んだ明細・書類の確認データを読み込めます。本番や元ファイルは変更しません。</p>
-<label class="file">検証データの取り込み<input id="file" type="file" accept=".json,application/json"></label>
+<h2>書類取り込み・確認</h2><p class="muted">原本を変更しません。不一致がある配送は原価への反映を保留します。</p><div id="local-intake" hidden><label class="file">商品マスター（CSV / Excel）<input id="master" type="file" accept=".csv,.xlsx,.xls"></label><label class="file">発注明細・配送依頼書・輸入許可書・請求書<input id="originals" type="file" multiple accept=".xls,.xlsx,.pdf"></label><div class="filters"><button id="import-originals" class="primary">取り込んで原価計算</button><button id="save-packet" hidden>計算データを保存</button></div></div><p id="local-unavailable" class="muted" hidden>この画面は確認データの閲覧用です。Excel・PDFの直接取り込みはローカル版で行います。</p>
+<label class="file">計算データ（JSON）の取り込み<input id="file" type="file" accept=".json,application/json"></label>
 <div class="filters"><button id="demo">ダミーデータで試す</button><button id="clear">データを消去</button></div>
 <div id="source" class="muted" aria-live="polite"></div><div id="candidates"></div>
 <div class="scroll"><table><thead><tr><th>店舗 / 追跡番号</th><th>状態</th><th>確認内容</th></tr></thead><tbody id="docrows"></tbody></table></div>
