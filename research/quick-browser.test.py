@@ -39,6 +39,10 @@ with sync_playwright() as p:
  page.locator('#quickCalculate').click()
  page.locator('#busy').wait_for(state='hidden')
  assert '43.7%' in page.locator('#calc').inner_text(),page.locator('#message').inner_text()
+ assert page.locator('#profitCost').inner_text()=='−420円'
+ assert page.locator('#profitFee').inner_text()=='−208円'
+ assert page.locator('#profitFba').inner_text()=='−318円'
+ assert page.locator('#profitGross').inner_text()=='734円'
  assert [c['kind'] for c in page.evaluate('testCalls')]==['item','offers','fees']
  page.locator('#quickUnit').fill('4')
  assert '40.1%' in page.locator('#calc').inner_text()
@@ -56,6 +60,11 @@ with sync_playwright() as p:
  assert page.locator('#productType').input_value()=='set'
  assert page.locator('#f_cost').input_value()=='480'
  assert page.locator('#f_price').input_value()=='1700'
+ assert page.locator('#detailFeeTotal').inner_text()=='526円'
+ page.locator('#productType').select_option('variation')
+ assert page.locator('#variationInfo').is_visible() and page.locator('#addComponent').is_hidden()
+ page.locator('#productType').select_option('set')
+ assert page.locator('#addComponent').is_visible()
  assert page.evaluate('testWrites.length')==0
  page.locator('[data-part=supplier_url]').fill('https://detail.1688.com/offer/123.html')
  page.locator('#safetyCheck').select_option('checked')

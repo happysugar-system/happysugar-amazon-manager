@@ -8,6 +8,7 @@ with sync_playwright() as p:
  page.goto('http://127.0.0.1:8765/research/?demo=1')
  page.locator('#app').wait_for(state='visible')
  page.get_by_role('button',name='詳細・編集').click()
+ page.locator('#manualFees summary').click()
  for k,v in {'title':'テスト候補','asin':'B012345678','price':'1000','cost':'300','fee_rate':'15','fba':'200','ad_rate':'10','other':'0'}.items():page.locator('#f_'+k).fill(v)
  assert '35.0%' in page.locator('#calc').inner_text()
  page.locator('#new').click()
