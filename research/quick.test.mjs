@@ -87,4 +87,27 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  // New item resets the quick inputs and no prior values survive.
  vm.runInContext('edit()',context);assert.equal($('quickType').value,'single');assert.equal($('quickExtraParts').children.length,0);assert.equal($('quickUnit').value,'');
 
+ // Direct formal submission: save first, use server-returned timestamp, invoke once, then sync sheet.
+ const savedRows=[],writes=[],invocations=[];let incomplete=false,failSync=false;
+ const mockDB={
+  from(){let op='read',payload,filters={};const query={
+   select(){return query},eq(k,v){filters[k]=v;return query},order(){return query},range(){return Promise.resolve({data:savedRows.slice()})},
+   insert(p){op='insert';payload=p;return query},update(p){op='update';payload=p;return query},
+   async maybeSingle(){if(op==='read')return {data:savedRows.find(x=>x.id===filters.id)||null};const row={...payload,id:filters.id||'mock-new',owner_id:'test',status:'draft',updated_at:'2026-12-29T07:00:00Z'};writes.push({op,payload});savedRows.splice(0,savedRows.length,row);return {data:incomplete?{id:row.id}:row}}
+  };return query},
+  functions:{async invoke(name,{body}){invocations.push({name,body});if(name==='hs-research-submit'){savedRows[0].hs_research_dispatch={status:'complete',our_sku:'HS-GEN-TEST',jan:'1234567890123'};return {data:{status:'complete'}}}if(name==='hs-research-staff-sheet'){if(failSync)return {error:{}};savedRows[0].hs_research_dispatch.staff_sheet_synced_at='2026-12-29T07:01:00Z';return {data:{status:'synced'}}}throw Error('unexpected call')}}
+ };
+ context.mockDB=mockDB;
+ function initSubmit(){vm.runInContext("db=mockDB;edit();setQuick(false);",context);$('f_title').value='セットテスト';$('f_asin').value='B012345678';$('f_price').value='1680';$('f_cost').value='120';$('f_fee_rate').value='15';$('f_fba').value='318';$('safetyCheck').value='checked';const p=$('components').firstElementChild;p.querySelector('[data-part="supplier_url"]').value='https://detail.1688.com/offer/123.html';p.querySelector('[data-part="unit_yuan"]').value='4';vm.runInContext('markDirty();calculate()',context)}
+ initSubmit();
+ assert.equal($('submitDirect').disabled,false);await $('submitDirect').onclick();
+ assert.equal(writes.length,1);assert.deepEqual(invocations.map(x=>x.name),['hs-research-submit','hs-research-staff-sheet']);
+ assert.equal(invocations[0].body.id,'mock-new');assert.equal(invocations[0].body.updated_at,'2026-12-29T07:00:00Z');
+ assert.equal($('submitDirect').hidden,true);assert.match($('message').textContent,/提出が完了/);
+ // Incomplete save response never calls submit. Draft-only never calls submit.
+ initSubmit();incomplete=true;await $('submitDirect').onclick();assert.equal(invocations.length,2);assert.match($('message').textContent,/提出は行っていません/);
+ incomplete=false;initSubmit();await $('form').onsubmit({preventDefault(){}});await new Promise(r=>setTimeout(r,0));assert.equal(invocations.length,2);assert.match($('message').textContent,/下書きに保存/);
+ // Existing draft with edits is updated before submitting and sheet sync failure does not cause re-submit.
+ $('f_title').input('セット変更');vm.runInContext('markDirty();calculate()',context);failSync=true;await $('submitDirect').onclick();assert.equal(writes.at(-1).op,'update');assert.deepEqual(invocations.slice(-2).map(x=>x.name),['hs-research-submit','hs-research-staff-sheet']);assert.match($('message').textContent,/スタッフブックは同期未確認/);assert.equal($('submitDirect').hidden,true);
+
 });

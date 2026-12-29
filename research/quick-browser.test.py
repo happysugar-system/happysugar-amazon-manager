@@ -11,7 +11,7 @@ export function createClient(){
  range(){return Promise.resolve({data:t==='hs_research_candidates'?records:[]})},or(){return c},
  single:async()=>({data:null}),maybeSingle:async()=>{
  if(t==='staff_profiles')return {data:{display_name:'Mock User',active:true,role:'admin'}};
- if(t==='hs_research_candidates'&&op!=='read'){window.testWrites.push(payload);const r={...payload,id:id||'test-id',owner_id:'test-user',status:'draft',updated_at:new Date().toISOString()};records.splice(0,records.length,r);return {data:{id:r.id}}}
+ if(t==='hs_research_candidates'&&op!=='read'){window.testWrites.push(payload);const r={...payload,id:id||'test-id',owner_id:'test-user',status:'draft',updated_at:new Date().toISOString()};records.splice(0,records.length,r);return {data:r}}
  return {data:null}},insert(p){payload=p;op='insert';return c},update(p){payload=p;op='update';return c}};return c},
  functions:{invoke:async(name,{body:b})=>{
  if(name!=='hs-research-amazon')throw Error('unexpected non-market call');
@@ -73,7 +73,7 @@ with sync_playwright() as p:
  assert page.evaluate('testWrites[0].research_details.fee_quote.price')==1700
  assert page.locator('#submitDirect').is_enabled()
  page.locator('#f_notes').fill('mock notes')
- assert page.locator('#submitDirect').is_disabled()
+ assert page.locator('#submitDirect').is_enabled() # edits are saved automatically on formal submit
  page.locator('#new').click()
  page.locator('#f_asin').fill('B012345679')
  page.locator('#quickUnit').fill('3')
