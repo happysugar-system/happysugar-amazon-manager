@@ -1,3 +1,4 @@
+import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=1';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
@@ -28,6 +29,18 @@ function workerPanel(root,r,onlyReady=false){
  root.append(grid);
  if(onlyReady){root.append(el('p','外注別の作業数は3店舗合計です。照合が必要な場合は、担当者の作業一覧と現行の配布画面で確認してから配布してください。','small'));const b=el('button','外注別の進捗を見る','secondary');b.onclick=()=>switchTab('workers');root.append(b)}
 }
+
+const imageMemo=new Map();
+let imageBusy=false;
+function safeAmazonImage(v){try{const u=new URL(v);return u.protocol==='https:'&&['m.media-amazon.com','images-na.ssl-images-amazon.com','images-fe.ssl-images-amazon.com','images.amazon.com','images.amazon.co.jp'].includes(u.hostname)?u.href:''}catch{return ''}}
+function competitorCard(j){
+ const panel=el('div',null,'competitor-card'),visual=el('div',null,'competitor-visual'),body=el('div',null,'competitor-body');const a=link('競合の商品ページを開く',j.competitorUrl);body.append(el('strong','競合商品'),el('div',j.competitorTitle||j.competitorAsin||'競合参考','small'),a);panel.append(visual,body);
+ function draw(url){const src=safeAmazonImage(url);if(!src)return false;const im=el('img');im.alt='競合商品のメイン画像';im.loading='lazy';im.referrerPolicy='no-referrer';im.src=src;im.onerror=()=>{visual.replaceChildren(el('span','画像未取得','small'));if(!body.contains(get))body.append(get)};visual.replaceChildren(im);return true}
+ const get=el('button','競合画像を取得','secondary');get.type='button';get.onclick=async()=>{if(imageBusy)return;imageBusy=true;get.disabled=true;get.textContent='画像取得中…';try{const {data,error}=await db.functions.invoke('hs-research-amazon',{body:{kind:'item',query:j.competitorAsin,store:j.store}});const row=data?.items?.find(x=>x.asin===j.competitorAsin);if(error||!row||!draw(row.image))throw Error();imageMemo.set(j.competitorAsin,row.image);get.remove()}catch{get.textContent='画像未取得・再試行';get.disabled=false}finally{imageBusy=false}};
+ if(!draw(imageMemo.get(j.competitorAsin)||j.competitorImage)){visual.append(el('span','画像未取得','small'));if(j.competitorAsin)body.append(get)}
+ return panel;
+}
+
 function jobsResult(r){
  const root=$('result');root.replaceChildren();
  choices($('worker'),[...new Set(r.people.filter(p=>!$('work').value||p.type===$('work').value).map(p=>p.name))]);
@@ -45,6 +58,7 @@ function jobsResult(r){
  if(tab==='unassigned'){const box=el('div',null,'actions');if(r.distribution?.image)box.append(buttonLink('画像制作の配布操作',r.distribution.image));if(r.distribution?.edit)box.append(buttonLink('編集の配布操作',r.distribution.edit));root.append(box,el('p','配布候補の確認後、現行の配布操作画面で担当者・件数を確定してください。','small'))}
  for(const j of r.jobs){
   const card=el('article',null,'live-card'),head=el('div',null,'line');head.append(el('strong',j.title),el('span',queueLabels[j.queue]||j.status,'tag'));card.append(head,el('div',j.store+'｜'+j.sku+'｜'+j.work+'｜'+(j.worker||(j.queue==='unassigned'?'未配布':'担当要確認'))+'｜納期 '+(j.due||'未設定'),'small'));
+  if(j.competitorUrl)card.append(competitorCard(j));
   const p=r.people.find(p=>p.name===j.worker&&p.type===j.work&&p.book===j.sourceBook);
   const actions=el('div',null,'actions');if(j.folder)actions.append(buttonLink('納品画像を見る',j.folder));
   if(j.queue==='unassigned'&&distribution(r,j.work))actions.append(buttonLink('配布操作を開く',distribution(r,j.work)));
@@ -53,13 +67,8 @@ function jobsResult(r){
    if(roomLink(p))actions.append(buttonLink('Chatworkでやりとり',roomLink(p)));
   }
   card.append(actions);
-  if(['review','revision'].includes(j.queue)){
-   const edit=el('details',null,'fix-tools');edit.append(el('summary','修正をお願いする'));
-   const field=el('textarea');field.placeholder='具体的な修正指示を入力';field.value=j.repair||'';edit.append(field);
-   const buttons=el('div',null,'actions');
-   const copy=el('button','軽い修正：依頼文をコピー','secondary');copy.onclick=async()=>{if(!field.value.trim()){field.focus();return}try{await navigator.clipboard.writeText('お疲れ様です！\n'+j.store+' / '+j.sku+'\n以下の修正をお願いします。\n'+field.value+(j.folder?'\n納品フォルダ：'+j.folder:''));copy.textContent='コピーしました（未送信）'}catch{copy.textContent='コピーできませんでした'}};buttons.append(copy);
-   if(j.work!=='画像編集'&&r.distribution?.edit){const heavy=el('button','全体編集：依頼内容をコピー','secondary');heavy.onclick=async()=>{if(!field.value.trim()){field.focus();return}try{await navigator.clipboard.writeText(j.store+' / '+j.sku+' / JAN '+j.jan+'\n編集指示：'+field.value+(j.folder?'\n完成画像：'+j.folder:''));heavy.textContent='コピーしました（未配布）'}catch{heavy.textContent='コピーできませんでした'}};buttons.append(heavy,buttonLink('編集の配布画面を開く',r.distribution.edit))}
-   edit.append(buttons,el('p','自動送信・自動配布はしません。既存の作業一覧で確認・修正指示・編集送信を確定してください。','small'));card.append(edit);
+  if(!['history','handoff','unassigned'].includes(j.queue)){
+   const fix=el('button','画像修正・編集を依頼');fix.type='button';fix.onclick=()=>composeRevision(db,j,r.people,()=>{fix.textContent='依頼登録済み（管理タブで確認）'});card.append(fix);
   }
   const d=el('details'),sum=el('summary','商品・連携情報');d.append(sum);
   const dl=el('dl');for(const [k,v] of [['JAN',j.jan],['バリエーション親SKU',j.group],['セットキー',j.setKey],['構成役割',j.role],['バリエーション',j.variation],['数量',j.quantity],['元シートの状況',j.status],['リサーチ連携',j.researchStatus],['登録アプリ',j.registration],['ASIN（商品マスター）',j.asin],['画像送信',j.imageSent],['編集送信',j.editSent],['確認結果',j.review],['NG事項',j.notes],['修正内容',j.repair]])pair(dl,k,v);d.append(dl);
@@ -76,11 +85,12 @@ function feeResult(r){const root=$('result');root.replaceChildren();$('paging').
  const filter=el('input');filter.placeholder='担当者・店舗・SKUで明細検索';filter.type='search';const details=el('div');const draw=()=>{const q=filter.value.trim().toLowerCase();details.replaceChildren();const rows=r.rows.filter(x=>[x.worker,x.store,x.sku,x.type].some(s=>String(s).toLowerCase().includes(q)));table(details,['担当','店舗','OurSKU','業務','金額','支払状況'],rows.slice(0,100).map(x=>[x.worker,x.store,x.sku,x.type,money(x.amount),x.pay]));if(rows.length>100)details.append(el('p','先頭100件を表示。検索で絞り込めます。','small'))};filter.oninput=draw;root.append(el('h3','支払明細'),filter,details);draw();
 }
 async function load(reset=true){if(busy||!authId)return;if(reset)page=0;busy=true;const gen=++generation;$('refresh').disabled=true;$('prev').disabled=true;$('next').disabled=true;$('messageLive').textContent='元データを読み込んでいます…';try{
+ if(tab==='requests'){const data=await invokeRevision(db,{mode:'revision_list'});if(gen!==generation)return;$('messageLive').textContent='';$('paging').hidden=true;renderRequests($('result'),data.requests,db,()=>load());return}
  const body=tab==='fees'?{mode:'fees',month:$('month').value}:{mode:'jobs',queue:tab==='workers'?'today':tab,work:$('work').value,store:$('store').value,worker:$('worker').value,search:$('search').value,page};
  const {data,error}=await db.functions.invoke('hs-outsourcing-read',{body});if(gen!==generation)return;if(error||!data||data.message)throw Error('読込できませんでした。ログインと元データへのアクセスを確認してください。');$('messageLive').textContent='';$('time').textContent='取得：'+new Date(data.createdAt).toLocaleString('ja-JP')+'（最大5分のキャッシュ）';tab==='fees'?feeResult(data):jobsResult(data);
  }catch(e){if(gen===generation){$('messageLive').textContent=e.message;$('result').replaceChildren();$('paging').hidden=true}}finally{busy=false;$('refresh').disabled=false}
 }
-function switchTab(next){if(busy)return;tab=next;page=0;for(const x of $('tabs').querySelectorAll('button'))x.setAttribute('aria-selected',String(x.dataset.tab===tab));$('jobFilters').hidden=tab==='fees';$('feeFilters').hidden=tab!=='fees';$('result').replaceChildren();$('paging').hidden=true;$('time').textContent='';load()}
+function switchTab(next){if(busy)return;tab=next;page=0;for(const x of $('tabs').querySelectorAll('button'))x.setAttribute('aria-selected',String(x.dataset.tab===tab));$('jobFilters').hidden=tab==='fees'||tab==='requests';$('feeFilters').hidden=tab!=='fees';$('result').replaceChildren();$('paging').hidden=true;$('time').textContent='';load()}
 for(const b of $('tabs').querySelectorAll('button'))b.onclick=()=>switchTab(b.dataset.tab);
 for(const id of ['store','worker','work','month'])$(id).onchange=()=>{if(id==='work')$('worker').value='';load()};
 $('search').onkeydown=e=>{if(e.key==='Enter')load()};
