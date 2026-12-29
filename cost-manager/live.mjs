@@ -23,7 +23,8 @@ function sync(){ $('db-save').disabled=busy||!user||!currentPacket() }
 document.addEventListener('click',()=>queueMicrotask(sync));$('file').addEventListener('change',()=>setTimeout(sync,500));
 new MutationObserver(sync).observe($('source'),{childList:true,subtree:true,characterData:true});
 $('saved').onchange=()=>$('db-load').disabled=!$('saved').value||busy;
-async function hash(p){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(p))))).map(n=>n.toString(16).padStart(2,'0')).join('')}
+function canonical(p){return Array.isArray(p)?'['+p.map(canonical).join(',')+']':p&&typeof p==='object'?'{'+Object.keys(p).sort().map(k=>JSON.stringify(k)+':'+canonical(p[k])).join(',')+'}':JSON.stringify(p)}
+async function hash(p){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(p))))).map(n=>n.toString(16).padStart(2,'0')).join('')}
 $('db-save').onclick=async()=>{
  if(busy||!currentPacket())return;
  busy=true;sync();status('保存中…');
