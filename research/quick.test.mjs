@@ -7,9 +7,9 @@ import * as model from './model.mjs';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const source=readFileSync(new URL('./ui.mjs',import.meta.url),'utf8');
 class Element {
- constructor(){this.children=[];this.dataset={};this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};this.classList={toggle(){}}}
+ constructor(){this.children=[];this.dataset={};this.style={};this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};this.classList={toggle(){}}}
  append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}} replaceChildren(){this.children=[]}
- remove(){this.parent.children=this.parent.children.filter(n=>n!==this)} setAttribute(){} scrollIntoView(){} addEventListener(k,f){(this.listeners[k]??=[]).push(f)}
+ get parentElement(){return this.parent} after(n){n.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,n)} getAttribute(k){return this[k]??null} removeAttribute(k){delete this[k]} remove(){this.parent.children=this.parent.children.filter(n=>n!==this)} setAttribute(){} scrollIntoView(){} addEventListener(k,f){(this.listeners[k]??=[]).push(f)}
  input(v){this.value=v;for(const f of this.listeners.input||[])f({target:this})}
  set value(v){this._value=String(v)} get value(){return this._value??""}
  get firstElementChild(){return this.children[0]}
@@ -23,7 +23,7 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  function walk(id){const find=n=>n.id===id?n:n.children.map(find).find(Boolean);return [...ids.values()].map(find).find(Boolean)}
  const calls=[],keepaCalls=[];const now=new Date().toISOString();
  const mockRequest=async(kind,query,store,price)=>{
- calls.push({kind,query,store,price});if(kind==='item')return {items:[{asin:query,title:'Mock title',ranks:[{kind:'displayGroup',rank:10}]}],fetchedAt:now};
+ calls.push({kind,query,store,price});if(kind==='item')return {items:[{asin:query,title:'Mock title',image:'https://m.media-amazon.com/images/I/mock.jpg',ranks:[{kind:'displayGroup',rank:10}]}],fetchedAt:now};
  if(kind==='offers')return {lowestNewLanded:query==='B012345679'?null:1680,offerCount:2};
  if(kind==='fees')return {asin:query,price,referralFee:208,fbaFee:318,otherFee:0,feeRate:208/price*100,fetchedAt:now};
  };
@@ -44,7 +44,7 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  await $('quickCalculate').onclick();assert.equal(calls.length,4);assert.equal(calls[3].price,1700);
  $('quickNext').onclick();assert.equal($('detailEntry').hidden,false);assert.equal($('quickEntry').hidden,true);
  const r=vm.runInContext('record()',context);
- assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.parts[0].option,'1,8');assert.equal(r.research_details.parts[0].option_auto,'1');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);assert.equal(r.research_details.keepa_market.ratingCount,87);
+ assert.equal(r.research_details.competitor_image.asin,'B012345678');assert.equal(r.research_details.competitor_image.url,'https://m.media-amazon.com/images/I/mock.jpg');assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.parts[0].option,'1,8');assert.equal(r.research_details.parts[0].option_auto,'1');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);assert.equal(r.research_details.keepa_market.ratingCount,87);
  const card=$('components').firstElementChild;const flatten=n=>[n,...n.children.flatMap(flatten)];
  const nodes=flatten(card),options=nodes.filter(n=>n.type==='checkbox');assert.equal(options.length,21);assert.equal(options[0].checked,true);assert.equal(options[7].checked,true);assert.equal(nodes.find(n=>n.textContent==='仕入れ先の追加情報').hidden,false);
  assert.equal(card.supplierRows.length,0);assert.equal(card.querySelector('[data-part="image_reference_url"]'),undefined);
@@ -61,7 +61,7 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  vm.runInContext('edit()',context);assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1');$('f_asin').input('B012345679');$('quickUnit').input('3');await $('quickCalculate').onclick();
  assert.match($('message').textContent,/販売予定価格を入力/);assert.match($('calcEmpty').textContent,/未計算/);
  $('f_price').input('1600');await $('quickCalculate').onclick();assert.match($('profitTarget').textContent,/35%達成/);
- $('f_asin').input('B012345680');assert.equal($('f_price').value,'');assert.match($('calcEmpty').textContent,/未計算/);
+ $('f_asin').input('B012345680');assert.equal($('f_price').value,'');assert.equal(vm.runInContext('record().research_details.competitor_image',context),null);assert.match($('calcEmpty').textContent,/未計算/);
  context.savedVariant={...r,id:'variant',owner_id:'test',status:'draft',rank:12,reviews:9,monthly_sales:80,research_details:{...r.research_details,type:'variation',variation_group:'12345678-1234-1234-1234-123456789abc',keepa_market:null,parts:[{...r.research_details.parts[0],color:'黒',size:'M'}]}};
  context.variantReadDB={from(){const q={select(){return q},eq(){return q},order(){return q},limit:async()=>({data:[context.savedVariant]})};return q}};
  context.savedVariant.updated_at='2026-12-29T01:00:00Z';
