@@ -1,3 +1,4 @@
+import {assignment,portalButton,renderNative} from './native-ui.mjs?v=1';
 import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=1';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
@@ -24,7 +25,7 @@ function workerPanel(root,r,onlyReady=false){
  for(const p of onlyReady?candidates:people){
   const card=el('div',null,'stat');card.append(el('div',p.type,'small'),el('strong',p.name),el('p',!p.loaded?'参照不可':p.ready?'全案件終了・次の配布候補':p.remaining===0&&p.total>0?'全件作業完了'+(!p.verified?'・配布前に照合':p.review?'・スタッフ確認待ち':''):p.remaining+' SKU行 作業中 / '+p.review+' SKU行 要スタッフ対応'+(!p.verified?'（照合あり）':'')));
   if(p.loaded){const progress=el('progress');progress.max=Math.max(p.total,1);progress.value=p.total-p.remaining;card.append(progress,el('p','完了 '+(p.total-p.remaining)+' / '+p.total+' SKU行','small'))}
-  const actions=el('div',null,'actions');if(p.loaded&&p.total>0&&p.remaining===0&&distribution(r,p.type))actions.append(buttonLink(p.ready?'配布操作を開く':'確認して配布操作へ',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));if(p.book)actions.append(buttonLink('作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));card.append(actions);grid.append(card);
+  const actions=el('div',null,'actions');if(p.loaded&&p.total>0&&p.remaining===0&&distribution(r,p.type))actions.append(buttonLink(p.ready?'配布操作を開く':'確認して配布操作へ',distribution(r,p.type)));if(p.loaded)actions.append(portalButton(db,p));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));if(p.book)actions.append(buttonLink('作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));card.append(actions);grid.append(card);
  }
  root.append(grid);
  if(onlyReady){root.append(el('p','外注別の作業数は3店舗合計です。照合が必要な場合は、担当者の作業一覧と現行の配布画面で確認してから配布してください。','small'));const b=el('button','外注別の進捗を見る','secondary');b.onclick=()=>switchTab('workers');root.append(b)}
@@ -67,6 +68,7 @@ function jobsResult(r){
    if(roomLink(p))actions.append(buttonLink('Chatworkでやりとり',roomLink(p)));
   }
   card.append(actions);
+  if(j.nativeState)card.append(el('p','アプリ案件として保存済み','notice'));else if(['unassigned','working','revision'].includes(j.queue))card.append(assignment(db,j,r.people,()=>load()));
   if(!['history','handoff','unassigned'].includes(j.queue)){
    const fix=el('button','画像修正・編集を依頼');fix.type='button';fix.onclick=()=>composeRevision(db,j,r.people,()=>{fix.textContent='依頼登録済み（管理タブで確認）'});card.append(fix);
   }
@@ -85,12 +87,13 @@ function feeResult(r){const root=$('result');root.replaceChildren();$('paging').
  const filter=el('input');filter.placeholder='担当者・店舗・SKUで明細検索';filter.type='search';const details=el('div');const draw=()=>{const q=filter.value.trim().toLowerCase();details.replaceChildren();const rows=r.rows.filter(x=>[x.worker,x.store,x.sku,x.type].some(s=>String(s).toLowerCase().includes(q)));table(details,['担当','店舗','OurSKU','業務','金額','支払状況'],rows.slice(0,100).map(x=>[x.worker,x.store,x.sku,x.type,money(x.amount),x.pay]));if(rows.length>100)details.append(el('p','先頭100件を表示。検索で絞り込めます。','small'))};filter.oninput=draw;root.append(el('h3','支払明細'),filter,details);draw();
 }
 async function load(reset=true){if(busy||!authId)return;if(reset)page=0;busy=true;const gen=++generation;$('refresh').disabled=true;$('prev').disabled=true;$('next').disabled=true;$('messageLive').textContent='元データを読み込んでいます…';try{
+ if(tab==='native'){await renderNative($('result'),db,()=>load());$('paging').hidden=true;$('messageLive').textContent='';return}
  if(tab==='requests'){const data=await invokeRevision(db,{mode:'revision_list'});if(gen!==generation)return;$('messageLive').textContent='';$('paging').hidden=true;renderRequests($('result'),data.requests,db,()=>load());return}
  const body=tab==='fees'?{mode:'fees',month:$('month').value}:{mode:'jobs',queue:tab==='workers'?'today':tab,work:$('work').value,store:$('store').value,worker:$('worker').value,search:$('search').value,page};
- const {data,error}=await db.functions.invoke('hs-outsourcing-read',{body});if(gen!==generation)return;if(error||!data||data.message)throw Error('読込できませんでした。ログインと元データへのアクセスを確認してください。');$('messageLive').textContent='';$('time').textContent='取得：'+new Date(data.createdAt).toLocaleString('ja-JP')+'（最大5分のキャッシュ）';tab==='fees'?feeResult(data):jobsResult(data);
+ const {data,error}=await db.functions.invoke('hs-outsourcing-read',{body});if(gen!==generation)return;if(error||!data||data.message)throw Error('読込できませんでした。ログインと元データへのアクセスを確認してください。');$('messageLive').textContent='';$('time').textContent='取得：'+new Date(data.createdAt).toLocaleString('ja-JP')+'（元データの保存時刻）';tab==='fees'?feeResult(data):jobsResult(data);
  }catch(e){if(gen===generation){$('messageLive').textContent=e.message;$('result').replaceChildren();$('paging').hidden=true}}finally{busy=false;$('refresh').disabled=false}
 }
-function switchTab(next){if(busy)return;tab=next;page=0;for(const x of $('tabs').querySelectorAll('button'))x.setAttribute('aria-selected',String(x.dataset.tab===tab));$('jobFilters').hidden=tab==='fees'||tab==='requests';$('feeFilters').hidden=tab!=='fees';$('result').replaceChildren();$('paging').hidden=true;$('time').textContent='';load()}
+function switchTab(next){if(busy)return;tab=next;page=0;for(const x of $('tabs').querySelectorAll('button'))x.setAttribute('aria-selected',String(x.dataset.tab===tab));$('jobFilters').hidden=tab==='fees'||tab==='requests'||tab==='native';$('feeFilters').hidden=tab!=='fees';$('result').replaceChildren();$('paging').hidden=true;$('time').textContent='';load()}
 for(const b of $('tabs').querySelectorAll('button'))b.onclick=()=>switchTab(b.dataset.tab);
 for(const id of ['store','worker','work','month'])$(id).onchange=()=>{if(id==='work')$('worker').value='';load()};
 $('search').onkeydown=e=>{if(e.key==='Enter')load()};
