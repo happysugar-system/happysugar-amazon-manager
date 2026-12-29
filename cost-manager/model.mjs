@@ -58,6 +58,9 @@ export function calculate(input){
     let problems=issues.filter(i=>i.account===first.account&&i.tracking===first.tracking).map(i=>i.message);
     if(!doc||doc.verified!==true)problems.push('輸入費用の原本確認待ち');
     const totals={};for(const cat of CATS){try{totals[cat]=cents(doc?.[cat],LABELS[cat])}catch{problems.push(LABELS[cat]+'未確認')}}
+    let settlementAgency=0;try{if(doc?.rakumartAgency!==undefined)settlementAgency=cents(doc.rakumartAgency,LABELS.orderAgency)}catch{problems.push('購入代行手数料未確認')}
+    if(settlementAgency&&ls.some(r=>r.costs.orderAgency>0))problems.push('購入代行手数料の重複');
+    if(Array.isArray(doc?.issues))problems.push(...doc.issues.map(String));
     const saleGroups=buckets(ls,x=>key(x.productSku,x.saleGroup));
     const groups=[];
     for(const [,rs] of saleGroups){
@@ -82,6 +85,7 @@ export function calculate(input){
           ordered.forEach((r,j)=>r.costs[cat]=rowShares[j]);
         });
       }
+      if(settlementAgency){const shares=allocate(settlementAgency,groups.map(g=>g.sales));groups.forEach((g,i)=>{const rr=g.rows;const ss=allocate(shares[i],rr.map(r=>r.quantity));rr.forEach((r,j)=>r.costs.orderAgency=add(r.costs.orderAgency,ss[j]));});}
       for(const g of groups){
         let costs={};for(const cat of Object.keys(LABELS))costs[cat]=sum(g.rows.map(r=>r.costs[cat]||0));
         const total=sum(Object.values(costs));
@@ -89,10 +93,10 @@ export function calculate(input){
         results.push({account:first.account,tracking:first.tracking,sku:g.sku,saleGroup:g.saleGroup,date:g.rows.map(r=>r.date).sort().at(-1),sales:g.sales,totalCents:total,total:total/100,saleCost:total/100/g.sales,costs:Object.fromEntries(Object.entries(costs).map(([c,v])=>[c,v/100])),components});
       }
     }
-    details.push({account:first.account,tracking:first.tracking,status:ready?'原価計算済み':'要確認',problems:[...new Set(problems)],lineCount:all.length,products:groups.length});
+    details.push({account:first.account,tracking:first.tracking,status:ready?'原価計算済み':'要確認',problems:[...new Set(problems)],lineCount:all.length,products:groups.length,notes:Array.isArray(doc?.notes)?doc.notes.map(String):[]});
   }
   // Documents not connected to a shipment must remain visible, not vanish.
-  for(const [k,d] of docs)if(!byShip.has(k))details.push({account:d.account,tracking:d.tracking,status:'要確認',problems:['出荷明細が見つかりません'],lineCount:0,products:0});
+  for(const [k,d] of docs)if(!byShip.has(k))details.push({account:d.account,tracking:d.tracking,status:'要確認',problems:[...new Set(['出荷明細が見つかりません',...(Array.isArray(d.issues)?d.issues.map(String):[])])],lineCount:0,products:0,notes:d.notes||[]});
   return {results,details};
 }
 // Weighted average over confirmed calculation results in the most recent 3 calendar months.
