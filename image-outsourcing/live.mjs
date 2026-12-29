@@ -12,7 +12,7 @@ const pair=(p,label,val)=>{if(!val)return;p.append(el('dt',label),el('dd',val))}
 function choices(select,list){const old=select.value;select.replaceChildren(new Option('すべて',''),...list.map(v=>new Option(v,v)));if([...select.options].some(o=>o.value===old))select.value=old}
 function table(parent,headers,body){const container=el('div',null,'table-scroll'),t=el('table'),r=el('tr'),thead=el('thead'),tbody=el('tbody');headers.forEach(h=>r.append(el('th',h)));thead.append(r);t.append(thead);for(const row of body){const tr=el('tr');row.forEach(v=>tr.append(el('td',v)));tbody.append(tr)}t.append(tbody);container.append(t);parent.append(container)}
 const labels={today:'今日対応する案件',unassigned:'未配布の案件',review:'納品確認',revision:'修正対応',send:'確認済み・送信確認',working:'制作・編集作業中',attention:'照合・担当確認',handoff:'送信済み・登録待ち',history:'完了・送信済み履歴',workers:'外注別の進捗と次の配布'};
-const queueLabels={unassigned:'未配布',review:'納品確認',revision:'修正対応',send:'送信確認',working:'作業中',attention:'要確認',handoff:'送信済み',history:'登録済み'};
+const queueLabels={unassigned:'未配布',review:'納品確認',revision:'修正対応',send:'送信確認',working:'作業中',attention:'要確認',handoff:'送信済み',history:'完了'};
 const buttonLink=(name,url)=>{const a=link(name,url);a.className='action-link';return a};
 const roomLink=(p)=>p?.room&&/^\d+$/.test(p.room)?'https://www.chatwork.com/#!rid'+p.room:'';
 const distribution=(r,type)=>type==='画像編集'?r.distribution?.edit:r.distribution?.image;
@@ -49,7 +49,7 @@ function jobsResult(r){
  root.append(el('h2',(tab==='today'?'今日の対応':labels[tab]||queueLabels[tab])+'　'+r.count+'件'));
  for(const j of r.jobs){
   const card=el('article',null,'job-row'),p=photo(j);card.append(p.node);const info=el('div'),title=el('h3',j.title||j.sku);info.append(title,el('div',j.store+' ｜ '+j.sku+' ｜ '+j.work,'job-meta'));
-  const who=el('div',null,'job-person');who.append(el('span',j.worker||(j.queue==='unassigned'?'担当未定':'担当要確認')),el('span',queueLabels[j.queue]||j.status,'tag '+j.queue));info.append(who);if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
+  const who=el('div',null,'job-person');who.append(el('span',j.worker||(j.queue==='unassigned'?'担当未定':'担当要確認')),el('span',(j.queue==='history'?(j.registration==='completed'||/^B[A-Z0-9]{9}$/.test(j.asin||'')?'登録済み':j.outsourceCompletedAt?'外注完了':'完了'):queueLabels[j.queue]||j.status),'tag '+j.queue));info.append(who);if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
   const quick=el('div',null,'job-links');if(j.competitorUrl)quick.append(link('競合商品',j.competitorUrl));if(j.nativeState){const b=el('button','アプリ案件を見る','secondary');b.onclick=()=>switchTab('native');quick.append(b)}info.append(quick);card.append(info);
   const person=r.people.find(p=>p.name===j.worker&&p.type===j.work&&p.book===j.sourceBook),actions=el('div',null,'job-actions');const existing='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(j.sourceBook)+'/edit';
   const add=(name,url,primary=false)=>{if(!url)return;const b=buttonLink(name,url);if(primary)b.classList.add('primary-action');actions.append(b)};
@@ -59,7 +59,7 @@ function jobsResult(r){
   else{if(j.folder)add('画像を見る',j.folder);if(roomLink(person))add('Chatwork',roomLink(person),true)}
   if(!['history','handoff','unassigned'].includes(j.queue)){const fix=el('button','修正依頼','secondary');fix.type='button';fix.onclick=()=>composeRevision(db,j,r.people,()=>{fix.textContent='依頼済み'});actions.append(fix);if(['review','send'].includes(j.queue)&&roomLink(person))add('Chatwork',roomLink(person))}
   card.append(actions);
-  const d=el('details');d.append(el('summary','商品詳細・その他'));const dl=el('dl');for(const [k,v] of [['JAN',j.jan],['バリエーション親SKU',j.group],['セットキー',j.setKey],['構成役割',j.role],['バリエーション',j.variation],['数量',j.quantity],['元の作業状況',j.status],['リサーチ連携',j.researchStatus],['登録アプリ',j.registration],['ASIN',j.asin],['画像送信',j.imageSent],['編集送信',j.editSent],['確認結果',j.review],['NG事項',j.notes],['修正内容',j.repair]])pair(dl,k,v);d.append(dl);
+  const d=el('details');d.append(el('summary','商品詳細・その他'));const dl=el('dl');for(const [k,v] of [['JAN',j.jan],['バリエーション親SKU',j.group],['セットキー',j.setKey],['構成役割',j.role],['バリエーション',j.variation],['数量',j.quantity],['元の作業状況',j.status],['リサーチ連携',j.researchStatus],['登録アプリ',j.registration],['ASIN',j.asin],['画像送信',j.imageSent],['編集送信',j.editSent],['外注完了日',j.outsourceCompletedAt],['確認結果',j.review],['NG事項',j.notes],['修正内容',j.repair]])pair(dl,k,v);d.append(dl);
   const links=el('div',null,'actions');links.append(link('既存作業一覧',existing),link('登録アプリで確認','../'));if(j.researchId)links.append(link('リサーチアプリ','../research/'));if(j.competitorAsin&&!safeAmazonImage(j.competitorImage)&&!imageMemo.has(j.competitorAsin))links.append(imageFetch(j,p));d.append(links);
   if(j.supplier||j.supplier2||j.additionalSuppliers?.length){const ld=el('dl');pair(ld,'仕入れ先①',[j.supplier,j.supplierColor,j.supplierSize].filter(Boolean).join(' / '));pair(ld,'仕入れ先②',j.supplier2);for(const s of j.additionalSuppliers||[])pair(ld,(s.purpose||'用途未分類')+'・構成 '+(s.component||'—'),[s.url,s.color,s.size].filter(Boolean).join(' / '));d.append(ld)}
   card.append(d);root.append(card);
