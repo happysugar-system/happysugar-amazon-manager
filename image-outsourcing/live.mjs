@@ -5,7 +5,7 @@ const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable
 const $=id=>document.getElementById(id);
 const el=(tag,value,cls)=>{const node=document.createElement(tag);if(value!=null)node.textContent=String(value);if(cls)node.className=cls;return node};
 const money=v=>new Intl.NumberFormat('ja-JP',{style:'currency',currency:'JPY'}).format(v);
-let tab='review',batch='',batchTitle='',page=0,busy=false,authId='',generation=0;
+let tab='review',batch='',batchTitle='',batchOrigin='working',page=0,busy=false,authId='',generation=0;
 $('month').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).format(new Date());
 const link=(name,url)=>{try{const u=new URL(url,location.href);if(u.protocol!=='https:'&&u.origin!==location.origin)return el('span',name);const a=el('a',name);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a}catch{return el('span',name)}};
 const pair=(p,label,val)=>{if(!val)return;p.append(el('dt',label),el('dd',val))};
@@ -21,8 +21,8 @@ function workerPanel(root,r){
  const ready=p=>p.loaded&&p.ready===true;
  const controls=el('div',null,'worker-controls'),filter=el('select');filter.style.width='auto';filter.append(new Option('稼働中の外注さん','all'),new Option('次の配布候補のみ','ready'));controls.append(filter);root.append(controls);const grid=el('div',null,'worker-grid');root.append(grid);
  function draw(){grid.replaceChildren();const shown=people.filter(p=>filter.value==='all'||ready(p)).sort((a,b)=>Number(ready(b))-Number(ready(a))||a.name.localeCompare(b.name,'ja'));
- for(const p of shown){const card=el('article',null,'stat');card.append(el('span',p.type),el('strong',p.name));const state=!p.loaded?'参照できません':!p.verified?'照合が必要':p.ready?'次の配布候補':p.remaining===0&&p.total>0?'納品確認待ち':p.remaining+'件 作業中';card.append(el('p',state,'worker-state'+(!p.loaded?' unavailable':!p.verified||p.review?' wait':'')));
- if(p.loaded){const progress=el('progress');progress.max=Math.max(p.total,1);progress.value=p.total-p.remaining;card.append(progress,el('p','完了 '+(p.total-p.remaining)+' / '+p.total+'件'+(p.review?' ｜ 確認待ち '+p.review+'件':''),'small'))}
+ for(const p of shown){const card=el('article',null,'stat batch-card');card.append(el('span',p.type),el('strong',p.name));const rows=(r.batches||[]).filter(b=>b.worker===p.name&&b.work===p.type);const state=!p.loaded?'参照できません':!p.verified?'照合が必要':p.ready?'次の配布候補':p.remaining===0&&p.total>0?'納品確認待ち':rows.length?'依頼中':p.remaining?'状態確認が必要':'現在の依頼なし';card.append(el('p',state,'worker-state'+(!p.loaded?' unavailable':!p.verified||p.review?' wait':'')));
+ if(p.loaded){for(const b of rows)card.append(batchLine(b));if(!rows.length)card.append(el('p',p.review?'未確認の記録があります':'依頼件数 0件 ／ 残り 0件','small'))}
  const actions=el('div',null,'actions');if(p.loaded&&p.total>0&&p.remaining===0&&p.review===0&&distribution(r,p.type))actions.append(buttonLink('次の案件を配布',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));card.append(actions);
  const d=el('details',null,'worker-card-details');d.append(el('summary','外注アプリ・その他'));const a=el('div',null,'actions');if(p.loaded)a.append(portalButton(db,p));if(p.book)a.append(buttonLink('既存作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));d.append(a);card.append(d);grid.append(card)}
  if(!shown.length)grid.append(el('p','該当する外注さんはいません。','empty-state'))}
@@ -43,9 +43,16 @@ let lastCounts={};
 function drawQueues(counts=lastCounts){
  lastCounts=counts;const root=$('queueNav');const wasOpen=root.querySelector('details')?.open;root.replaceChildren();if(!taskTabs.includes(tab))return;
  const primary=el('div',null,'primary-queues');
- const make=(k,label,desc='')=>{const b=el('button',null,'queue-chip'+(desc?' primary-queue':''));b.dataset.queue=k;b.setAttribute('aria-pressed',String(tab===k));const words=el('span',null,'queue-words');words.append(el('strong',label));if(desc)words.append(el('small',desc));b.append(words);const n=k==='today'?['review','revision','send','unassigned'].reduce((a,x)=>a+(counts[x]||0),0):counts[k]||0;b.append(el('b',n));b.onclick=()=>switchTab(k);return b};
+ const make=(k,label,desc='')=>{const b=el('button',null,'queue-chip'+(desc?' primary-queue':''));b.dataset.queue=k;b.setAttribute('aria-pressed',String(tab===k));const words=el('span',null,'queue-words');words.append(el('strong',label));if(desc)words.append(el('small',desc));b.append(words);const n=k==='today'?(counts.today??['review','revision','send','unassigned'].reduce((a,x)=>a+(counts[x]||0),0)):counts[k]||0;b.append(el('b',n));b.onclick=()=>switchTab(k);return b};
  for(const [k,l,d] of [['review','納品確認待ち','スタッフが画像を確認'],['working','外注作業中','配布済み・納品待ち'],['unassigned','未配布','次にお願いする商品']])primary.append(make(k,l,d));root.append(primary);
  const other=el('details',null,'other-queues');other.open=!!wasOpen||['today','revision','send','attention'].includes(tab);const n=(counts.revision||0)+(counts.send||0)+(counts.attention||0)+(counts._conflicts||0);other.append(el('summary','その他の対応'+(n?'（'+n+'件）':'')));const list=el('div',null,'secondary-queues');for(const [k,l] of [['today','今日の対応'],['revision','修正中'],['send','送信確認'],['attention','要確認']])list.append(make(k,l));other.append(list);root.append(other);
+}
+function batchLine(b){
+   const section=el('div',null,'batch-line'),dates=el('div',null,'batch-dates');dates.append(el('span','納期','batch-label'),el('strong',b.due||'未設定','batch-due'),el('span',b.submitted?'配布 '+b.submitted:'配布日未設定','batch-assigned'));section.append(dates);
+   const metrics=el('div',null,'batch-metrics');for(const [caption,value,cls] of [['依頼件数',b.total,''],['残り',b.remaining,'batch-remaining'],['納品確認待ち',b.review,'']]){const m=el('div',null,cls);m.append(el('span',caption),el('strong',value+'件'));metrics.append(m)}section.append(metrics);
+   const progress=el('progress');progress.max=Math.max(1,b.total);progress.value=Math.max(0,b.total-b.remaining-b.attention);progress.setAttribute('aria-label','納品済みの進捗');section.append(progress);
+   if(b.revision||b.attention||b.partialReview) section.append(el('p',[b.revision?'修正中 '+b.revision+'件':'',b.attention?'状態確認 '+b.attention+'件':'',b.partialReview?'一部納品 '+b.partialReview+'件':''].filter(Boolean).join(' ｜ '),'batch-extras'));
+   const show=el('button','商品一覧を見る（'+b.total+'件）','secondary batch-open');show.onclick=()=>{if(busy)return;batchOrigin=tab;tab='working';batch=b.key;batchTitle=b.worker+' ｜ 納期 '+(b.due||'未設定');page=0;for(const x of $('tabs').querySelectorAll('button'))x.setAttribute('aria-selected',String(x.dataset.tab===topTab()));$('pageTitle').textContent='案件管理';$('transitionNote').hidden=true;drawQueues();load()};section.append(show);return section;
 }
 function workingPanel(root,r){
  const groups=new Map();for(const b of r.batches||[]){const key=JSON.stringify([b.worker,b.work]);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(b)}
@@ -55,11 +62,7 @@ function workingPanel(root,r){
   const first=list[0],person=r.people.find(p=>p.name===first.worker&&p.type===first.work),card=el('article',null,'batch-card');
   const head=el('div',null,'batch-head'),name=el('div');name.append(el('h3',first.worker),el('span',first.work,'batch-type'));head.append(name);if(roomLink(person))head.append(buttonLink('Chatwork',roomLink(person)));card.append(head);
   for(const b of list){
-   const section=el('div',null,'batch-line'),dates=el('div',null,'batch-dates');dates.append(el('span','納期','batch-label'),el('strong',b.due||'未設定','batch-due'),el('span',b.submitted?'配布 '+b.submitted:'配布日未設定','batch-assigned'));section.append(dates);
-   const metrics=el('div',null,'batch-metrics');for(const [caption,value,cls] of [['依頼件数',b.total,''],['残り',b.remaining,'batch-remaining'],['納品確認待ち',b.review,'']]){const m=el('div',null,cls);m.append(el('span',caption),el('strong',value+'件'));metrics.append(m)}section.append(metrics);
-   const progress=el('progress');progress.max=Math.max(1,b.total);progress.value=Math.max(0,b.total-b.remaining-b.attention);progress.setAttribute('aria-label','納品済みの進捗');section.append(progress);
-   if(b.revision||b.attention) section.append(el('p',[b.revision?'修正中 '+b.revision+'件':'',b.attention?'状態確認 '+b.attention+'件':''].filter(Boolean).join(' ｜ '),'batch-extras'));
-   const show=el('button','商品一覧を見る（'+b.total+'件）','secondary batch-open');show.onclick=()=>{if(busy)return;batch=b.key;batchTitle=b.worker+' ｜ 納期 '+(b.due||'未設定');page=0;load()};section.append(show);card.append(section);
+   card.append(batchLine(b));
   }grid.append(card);
  }
  if(!groups.size)root.append(el('p','現在、作業中の案件はありません。','empty-state'));
@@ -71,15 +74,19 @@ function jobsResult(r){
  if((tab==='attention'||tab==='today'||tab==='workers')&&(r.incomplete.length||r.conflictCount)){const warn=el('details',null,'live-warning');warn.append(el('summary','確認が必要なデータ '+(r.incomplete.length+r.conflictCount)+'件'));for(const x of r.incomplete)warn.append(el('p',x));for(const x of r.conflicts)warn.append(el('p',[x.store,x.sku,x.reason].filter(Boolean).join(' / '),'small'));root.append(warn)}
  if(tab==='workers'){workerPanel(root,r);$('paging').hidden=true;return}
  if(tab==='working'&&!batch&&Array.isArray(r.batches)){workingPanel(root,r);return}
- if(tab==='working'&&batch){const back=el('button','← 外注さん別の一覧に戻る','secondary');back.onclick=()=>{if(busy)return;batch='';batchTitle='';load()};root.append(back)}
+ if(tab==='working'&&batch){const back=el('button','← 外注さん別の一覧に戻る','secondary');back.onclick=()=>{if(busy)return;if(batchOrigin==='workers'){switchTab('workers');return}batch='';batchTitle='';load()};root.append(back)}
  root.append(el('h2',(tab==='working'&&batch?batchTitle:tab==='today'?'今日の対応':labels[tab]||queueLabels[tab])+'　'+r.count+'件'));
- for(const j of r.jobs){
-  const card=el('article',null,'job-row'),p=photo(j);card.append(p.node);const info=el('div'),title=el('h3',j.title||j.sku);info.append(title,el('div',j.store+' ｜ '+j.sku+' ｜ '+j.work,'job-meta'));
+ const groups=Array.isArray(r.groups)?r.groups:r.jobs.map(j=>({items:[j],kind:'',label:''}));
+ for(const g of groups){
+  const multi=g.items.length>1,container=multi?el('section',null,'product-group'):root;
+  if(multi){const header=el('div',null,'product-group-head');header.append(el('strong',g.kind||'同一商品'),el('span',g.label+' ・ '+g.items.length+' SKU'));container.append(header);root.append(container)}
+  for(const j of g.items){
+  const card=el('article',null,'job-row'),p=photo(j);card.append(p.node);const info=el('div'),title=el('h3',j.title||j.sku);info.append(title,el('div',j.store+' ｜ '+j.sku+' ｜ '+j.work,'job-meta'));if(j.role||j.variation||j.quantity)info.append(el('div',[j.role,j.variation,j.quantity?'数量 '+j.quantity:''].filter(Boolean).join(' ｜ '),'group-member-meta'));
   const who=el('div',null,'job-person');who.append(el('span',j.worker||(j.queue==='unassigned'?'担当未定':'担当要確認')),el('span',(j.queue==='history'?(j.legacyArchive|| (j.staffDecision==='handed_off'?'編集へ引継済み':j.staffDecision==='approved'||j.revisionId?'確認完了':j.catalogState==='終売済み'?'終売済み':j.catalogRegistered||j.registration==='completed'||/^B[A-Z0-9]{9}$/.test(j.asin||'')?'登録済み':j.outsourceCompletedAt?'外注完了':'完了')):queueLabels[j.queue]||j.status),'tag '+j.queue));info.append(who);if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
   const quick=el('div',null,'job-links');if(j.competitorUrl)quick.append(link('競合商品',j.competitorUrl));if(j.nativeState){const b=el('button','アプリ案件を見る','secondary');b.onclick=()=>switchTab('native');quick.append(b)}info.append(quick);card.append(info);
   const person=r.people.find(p=>p.name===j.worker&&p.type===j.work&&(j.revisionId||p.book===j.sourceBook)),actions=el('div',null,'job-actions');const existing='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(j.sourceBook)+'/edit';
   const add=(name,url,primary=false)=>{if(!url)return;const b=buttonLink(name,url);if(primary)b.classList.add('primary-action');actions.append(b)};
-  const done=async b=>{if(!confirm('納品画像を確認しましたか？\nこの案件を完了にして履歴へ移動します。'))return;b.disabled=true;b.textContent='完了処理中…';try{await invokeRevision(db,j.revisionId?{mode:'revision_close',id:j.revisionId}:{mode:'staff_complete',store:j.store,sku:j.sku,jan:j.jan,sourceWork:j.work,sourceBook:j.sourceBook,jobKey:j.jobKey});alert('確認完了しました。');await load()}catch(e){alert(e.message);b.disabled=false;b.textContent='確認OK（完了）'}};
+  const done=async b=>{if(!confirm('納品画像を確認しましたか？\nこの商品の確認を完了にして履歴へ移動します。'))return;b.disabled=true;b.textContent='完了処理中…';try{await invokeRevision(db,j.revisionId?{mode:'revision_close',id:j.revisionId}:{mode:'staff_complete',store:j.store,sku:j.sku,jan:j.jan,sourceWork:j.work,sourceBook:j.sourceBook,jobKey:j.jobKey});alert('確認完了しました。');await load()}catch(e){alert(e.message);b.disabled=false;b.textContent='確認OK（完了）'}};
   if(j.queue==='unassigned'){add('外注へ配布',distribution(r,j.work),true);if(j.folder)add('商品フォルダ',j.folder)}
   else if(['history','handoff'].includes(j.queue)){if(j.folder)add('画像を見る',j.folder);add('登録アプリ','../')}
   else{
@@ -96,9 +103,10 @@ function jobsResult(r){
   const d=el('details');d.append(el('summary','商品詳細・その他'));const dl=el('dl');for(const [k,v] of [['JAN',j.jan],['バリエーション親SKU',j.group],['セットキー',j.setKey],['構成役割',j.role],['バリエーション',j.variation],['数量',j.quantity],['履歴区分',j.legacyArchive],['元の作業状況',j.status],['リサーチ連携',j.researchStatus],['登録アプリ',j.registration],['Amazon照合',j.catalogConflict?'SKU・JAN・ASINの照合が必要':j.catalogState],['要確認理由',j.queue==='attention'?(j.legacyUnknown?'作業日の確認が必要':j.catalogConflict?'商品情報の一致を確認':j.work==='画像編集'&&j.review==='OK'?'確認OKと編集未完了の記録が矛盾':j.status==='完了'&&j.review==='OK'?'送信記録・完成画像が未確認':'担当者・作業状況を確認'):''],['ASIN',j.asin],['画像送信',j.imageSent],['編集送信',j.editSent],['スタッフ確認日',j.staffCompletedAt],['外注完了日',j.outsourceCompletedAt],['確認結果',j.review],['NG事項',j.notes],['修正内容',j.repair]])pair(dl,k,v);d.append(dl);
   const links=el('div',null,'actions');if(j.sourceBook)links.append(link('既存作業一覧',existing));links.append(link('登録アプリで確認','../'));if(j.researchId)links.append(link('リサーチアプリ','../research/'));if(j.competitorAsin&&!safeAmazonImage(j.competitorImage)&&!imageMemo.has(j.competitorAsin))links.append(imageFetch(j,p));d.append(links);
   if(j.supplier||j.supplier2||j.additionalSuppliers?.length){const ld=el('dl');pair(ld,'仕入れ先①',[j.supplier,j.supplierColor,j.supplierSize].filter(Boolean).join(' / '));pair(ld,'仕入れ先②',j.supplier2);for(const s of j.additionalSuppliers||[])pair(ld,(s.purpose||'用途未分類')+'・構成 '+(s.component||'—'),[s.url,s.color,s.size].filter(Boolean).join(' / '));d.append(ld)}
-  card.append(d);root.append(card);
+  card.append(d);container.append(card);
  }
- if(!r.jobs.length)root.append(el('p','対応する案件はありません。','empty-state'));
+ }
+ if(!groups.length)root.append(el('p','対応する案件はありません。','empty-state'));
  $('paging').hidden=r.count<=50;$('prev').disabled=page===0;$('next').disabled=(page+1)*50>=r.count;$('page').textContent=(page*50+1)+'〜'+Math.min(r.count,(page+1)*50)+' / '+r.count;
 }
 function feeResult(r){const root=$('result');root.replaceChildren();$('paging').hidden=true;const cards=el('div',null,'live-fee-totals');for(const [k,v] of [['外注費合計',r.total],['支払済',r.paid],['未払い',r.unpaid],['その他・保留',r.other]]){const card=el('div',null,'stat');card.append(el('span',k),el('strong',money(v)));cards.append(card)}root.append(cards,el('p','画像作成・編集・修正の報酬合計','small'));
@@ -109,7 +117,7 @@ function feeResult(r){const root=$('result');root.replaceChildren();$('paging').
 async function load(reset=true){if(busy||!authId)return;if(reset)page=0;busy=true;const gen=++generation;$('refresh').disabled=true;$('prev').disabled=true;$('next').disabled=true;$('messageLive').textContent='読み込み中…';try{
  if(tab==='native'){await renderNative($('result'),db,()=>load());$('paging').hidden=true;$('messageLive').textContent='';return}
  if(tab==='requests'){const data=await invokeRevision(db,{mode:'revision_list'});if(gen!==generation)return;$('messageLive').textContent='';$('paging').hidden=true;renderRequests($('result'),data.requests,db,()=>load());return}
- const body=tab==='fees'?{mode:'fees',month:$('month').value}:{mode:'jobs',queue:tab==='workers'?'today':tab,work:$('work').value,store:$('store').value,worker:$('worker').value,search:$('search').value,page,...(tab==='working'?{overview:!batch,batch}: {})};
+ const body=tab==='fees'?{mode:'fees',month:$('month').value}:{mode:'jobs',queue:tab==='workers'?'today':tab,work:$('work').value,store:$('store').value,worker:$('worker').value,search:$('search').value,page,grouped:true,...(tab==='workers'?{workerOverview:true}: {}),...(tab==='working'?{overview:!batch,batch}: {})};
  const {data,error}=await db.functions.invoke('hs-outsourcing-read',{body});if(gen!==generation)return;if(error||!data||data.message)throw Error('読込できませんでした。ログインと元データへのアクセスを確認してください。');$('messageLive').textContent='';$('time').textContent='最終同期：'+new Date(data.createdAt).toLocaleString('ja-JP')+(Date.now()-Date.parse(data.createdAt)>90*60000?'（同期遅延）':'');tab==='fees'?feeResult(data):jobsResult(data);
  }catch(e){if(gen===generation){$('messageLive').textContent=e.message;$('result').replaceChildren();$('paging').hidden=true}}finally{busy=false;$('refresh').disabled=false}
 }
