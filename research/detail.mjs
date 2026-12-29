@@ -26,10 +26,19 @@ export function sameVariation(a,b){
  const d=a?.research_details,e=b?.research_details;
  return !!(a?.owner_id===b?.owner_id&&a?.store===b?.store&&d?.type==='variation'&&e?.type==='variation'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(d.variation_group||'')&&d.variation_group===e.variation_group);
 }
+export const MAX_EXTRA_SUPPLIERS=12;
+export function additionalSuppliers(p){
+ const legacy={url:p.supplier_url2,purpose:p.supplier_url2_purpose,color:p.color2,size:p.size2};
+ const rows=Array.isArray(p.additional_suppliers)?p.additional_suppliers:Object.values(legacy).some(Boolean)?[legacy]:[];
+ return rows.map(r=>Object.fromEntries(['url','purpose','color','size'].map(k=>[k,String(r?.[k]??'').trim()]))).filter(r=>Object.values(r).some(Boolean));
+}
 export function supplierLinkError(parts){
  for(const p of parts||[]){
-  if(p.supplier_url2&&(!['backup','image'].includes(p.supplier_url2_purpose)||!String(p.color2||'').trim()||!String(p.size2||'').trim()))return '仕入先URL②の用途・色・サイズを入力してください。該当しない色・サイズは「なし」と記載してください。';
-  if(!p.supplier_url2&&(p.color2||p.size2))return 'URL②の色・サイズを入力した場合はURL②も入力してください。';
+  const rows=additionalSuppliers(p);
+  if(rows.length>MAX_EXTRA_SUPPLIERS)return '追加仕入先は構成品ごとに12件までです。';
+  for(const [i,r] of rows.entries()){
+   if(!r.url||!['backup','image'].includes(r.purpose)||!r.color||!r.size)return '仕入先URL'+(i+2)+'のURL・用途・色・サイズを入力してください。該当しない色・サイズは「なし」と記載してください。';
+  }
   if(!p.image_reference_url&&(p.image_reference_color||p.image_reference_size))return '画像参考URLも入力してください。';
  }
  return '';
