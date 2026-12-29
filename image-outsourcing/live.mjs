@@ -1,5 +1,5 @@
 import {portalButton,renderNative} from './native-ui.mjs?v=1';
-import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=simple1';
+import {composeRevision,renderRequests,invokeRevision} from './revision-ui.mjs?v=staffdecision1';
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
@@ -23,7 +23,7 @@ function workerPanel(root,r){
  function draw(){grid.replaceChildren();const shown=people.filter(p=>filter.value==='all'||ready(p)).sort((a,b)=>Number(ready(b))-Number(ready(a))||a.name.localeCompare(b.name,'ja'));
  for(const p of shown){const card=el('article',null,'stat');card.append(el('span',p.type),el('strong',p.name));const state=!p.loaded?'参照できません':!p.verified?'照合が必要':p.ready?'次の配布候補':p.remaining===0&&p.total>0?'納品確認待ち':p.remaining+'件 作業中';card.append(el('p',state,'worker-state'+(!p.loaded?' unavailable':!p.verified||p.review?' wait':'')));
  if(p.loaded){const progress=el('progress');progress.max=Math.max(p.total,1);progress.value=p.total-p.remaining;card.append(progress,el('p','完了 '+(p.total-p.remaining)+' / '+p.total+'件'+(p.review?' ｜ 確認待ち '+p.review+'件':''),'small'))}
- const actions=el('div',null,'actions');if(p.loaded&&p.total>0&&p.remaining===0&&distribution(r,p.type))actions.append(buttonLink('次の案件を配布',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));card.append(actions);
+ const actions=el('div',null,'actions');if(p.loaded&&p.total>0&&p.remaining===0&&p.review===0&&distribution(r,p.type))actions.append(buttonLink('次の案件を配布',distribution(r,p.type)));if(roomLink(p))actions.append(buttonLink('Chatwork',roomLink(p)));card.append(actions);
  const d=el('details',null,'worker-card-details');d.append(el('summary','外注アプリ・その他'));const a=el('div',null,'actions');if(p.loaded)a.append(portalButton(db,p));if(p.book)a.append(buttonLink('既存作業一覧','https://docs.google.com/spreadsheets/d/'+encodeURIComponent(p.book)+'/edit'));d.append(a);card.append(d);grid.append(card)}
  if(!shown.length)grid.append(el('p','該当する外注さんはいません。','empty-state'))}
  filter.onchange=draw;draw();
@@ -49,18 +49,26 @@ function jobsResult(r){
  root.append(el('h2',(tab==='today'?'今日の対応':labels[tab]||queueLabels[tab])+'　'+r.count+'件'));
  for(const j of r.jobs){
   const card=el('article',null,'job-row'),p=photo(j);card.append(p.node);const info=el('div'),title=el('h3',j.title||j.sku);info.append(title,el('div',j.store+' ｜ '+j.sku+' ｜ '+j.work,'job-meta'));
-  const who=el('div',null,'job-person');who.append(el('span',j.worker||(j.queue==='unassigned'?'担当未定':'担当要確認')),el('span',(j.queue==='history'?(j.catalogState==='終売済み'?'終売済み':j.catalogRegistered||j.registration==='completed'||/^B[A-Z0-9]{9}$/.test(j.asin||'')?'登録済み':j.outsourceCompletedAt?'外注完了':'完了'):queueLabels[j.queue]||j.status),'tag '+j.queue));info.append(who);if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
+  const who=el('div',null,'job-person');who.append(el('span',j.worker||(j.queue==='unassigned'?'担当未定':'担当要確認')),el('span',(j.queue==='history'?(j.staffDecision==='handed_off'?'編集へ引継済み':j.staffDecision==='approved'||j.revisionId?'確認完了':j.catalogState==='終売済み'?'終売済み':j.catalogRegistered||j.registration==='completed'||/^B[A-Z0-9]{9}$/.test(j.asin||'')?'登録済み':j.outsourceCompletedAt?'外注完了':'完了'):queueLabels[j.queue]||j.status),'tag '+j.queue));info.append(who);if(j.due)info.append(el('div','納期 '+j.due,'job-meta'));
   const quick=el('div',null,'job-links');if(j.competitorUrl)quick.append(link('競合商品',j.competitorUrl));if(j.nativeState){const b=el('button','アプリ案件を見る','secondary');b.onclick=()=>switchTab('native');quick.append(b)}info.append(quick);card.append(info);
-  const person=r.people.find(p=>p.name===j.worker&&p.type===j.work&&p.book===j.sourceBook),actions=el('div',null,'job-actions');const existing='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(j.sourceBook)+'/edit';
+  const person=r.people.find(p=>p.name===j.worker&&p.type===j.work&&(j.revisionId||p.book===j.sourceBook)),actions=el('div',null,'job-actions');const existing='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(j.sourceBook)+'/edit';
   const add=(name,url,primary=false)=>{if(!url)return;const b=buttonLink(name,url);if(primary)b.classList.add('primary-action');actions.append(b)};
+  const done=async b=>{if(!confirm('納品画像を確認しましたか？\nこの案件を完了にして履歴へ移動します。'))return;b.disabled=true;b.textContent='完了処理中…';try{await invokeRevision(db,j.revisionId?{mode:'revision_close',id:j.revisionId}:{mode:'staff_complete',store:j.store,sku:j.sku,jan:j.jan,sourceWork:j.work,sourceBook:j.sourceBook,jobKey:j.jobKey});alert('確認完了しました。');await load()}catch(e){alert(e.message);b.disabled=false;b.textContent='確認OK（完了）'}};
   if(j.queue==='unassigned'){add('外注へ配布',distribution(r,j.work),true);if(j.folder)add('商品フォルダ',j.folder)}
-  else if(['review','send'].includes(j.queue)){if(j.folder)add('納品画像を確認',j.folder,true);add('確認・送信',existing,!j.folder)}
   else if(['history','handoff'].includes(j.queue)){if(j.folder)add('画像を見る',j.folder);add('登録アプリ','../')}
-  else{if(j.folder)add('画像を見る',j.folder);if(roomLink(person))add('Chatwork',roomLink(person),true)}
-  if(!['history','handoff','unassigned'].includes(j.queue)){const fix=el('button','修正依頼','secondary');fix.type='button';fix.onclick=()=>composeRevision(db,j,r.people,()=>{fix.textContent='依頼済み'});actions.append(fix);if(['review','send'].includes(j.queue)&&roomLink(person))add('Chatwork',roomLink(person))}
+  else{
+   if(j.folder)add('納品画像を確認',j.folder,true);
+   if(j.canResolve||j.revisionId&&j.revisionStatus==='submitted'){const b=el('button','確認OK（完了）','approve-action');b.type='button';b.onclick=()=>done(b);actions.append(b)}
+   if(!j.revisionId){
+    const fix=el('button','修正依頼','secondary');fix.type='button';fix.onclick=()=>composeRevision(db,j,r.people,()=>{fix.textContent='依頼済み';load()});actions.append(fix);
+    if(j.canResolve&&j.work==='画像作成'){const b=el('button','編集外注へ渡す','secondary');b.type='button';b.onclick=()=>composeRevision(db,j,r.people,()=>load(),true);actions.append(b)}
+   }
+   if(roomLink(person))add('Chatwork',roomLink(person));
+   if(j.revisionId&&j.notification!=='sent'&&j.notification!=='none'){const b=el('button','通知を確認','secondary');b.onclick=()=>switchTab('requests');actions.append(b)}
+  }
   card.append(actions);
-  const d=el('details');d.append(el('summary','商品詳細・その他'));const dl=el('dl');for(const [k,v] of [['JAN',j.jan],['バリエーション親SKU',j.group],['セットキー',j.setKey],['構成役割',j.role],['バリエーション',j.variation],['数量',j.quantity],['元の作業状況',j.status],['リサーチ連携',j.researchStatus],['登録アプリ',j.registration],['Amazon照合',j.catalogConflict?'SKU・JAN・ASINの照合が必要':j.catalogState],['要確認理由',j.queue==='attention'?(j.catalogConflict?'商品情報の一致を確認':j.work==='画像編集'&&j.review==='OK'?'確認OKと編集未完了の記録が矛盾':j.status==='完了'&&j.review==='OK'?'送信記録・完成画像が未確認':'担当者・作業状況を確認'):''],['ASIN',j.asin],['画像送信',j.imageSent],['編集送信',j.editSent],['外注完了日',j.outsourceCompletedAt],['確認結果',j.review],['NG事項',j.notes],['修正内容',j.repair]])pair(dl,k,v);d.append(dl);
-  const links=el('div',null,'actions');links.append(link('既存作業一覧',existing),link('登録アプリで確認','../'));if(j.researchId)links.append(link('リサーチアプリ','../research/'));if(j.competitorAsin&&!safeAmazonImage(j.competitorImage)&&!imageMemo.has(j.competitorAsin))links.append(imageFetch(j,p));d.append(links);
+  const d=el('details');d.append(el('summary','商品詳細・その他'));const dl=el('dl');for(const [k,v] of [['JAN',j.jan],['バリエーション親SKU',j.group],['セットキー',j.setKey],['構成役割',j.role],['バリエーション',j.variation],['数量',j.quantity],['元の作業状況',j.status],['リサーチ連携',j.researchStatus],['登録アプリ',j.registration],['Amazon照合',j.catalogConflict?'SKU・JAN・ASINの照合が必要':j.catalogState],['要確認理由',j.queue==='attention'?(j.catalogConflict?'商品情報の一致を確認':j.work==='画像編集'&&j.review==='OK'?'確認OKと編集未完了の記録が矛盾':j.status==='完了'&&j.review==='OK'?'送信記録・完成画像が未確認':'担当者・作業状況を確認'):''],['ASIN',j.asin],['画像送信',j.imageSent],['編集送信',j.editSent],['スタッフ確認日',j.staffCompletedAt],['外注完了日',j.outsourceCompletedAt],['確認結果',j.review],['NG事項',j.notes],['修正内容',j.repair]])pair(dl,k,v);d.append(dl);
+  const links=el('div',null,'actions');if(j.sourceBook)links.append(link('既存作業一覧',existing));links.append(link('登録アプリで確認','../'));if(j.researchId)links.append(link('リサーチアプリ','../research/'));if(j.competitorAsin&&!safeAmazonImage(j.competitorImage)&&!imageMemo.has(j.competitorAsin))links.append(imageFetch(j,p));d.append(links);
   if(j.supplier||j.supplier2||j.additionalSuppliers?.length){const ld=el('dl');pair(ld,'仕入れ先①',[j.supplier,j.supplierColor,j.supplierSize].filter(Boolean).join(' / '));pair(ld,'仕入れ先②',j.supplier2);for(const s of j.additionalSuppliers||[])pair(ld,(s.purpose||'用途未分類')+'・構成 '+(s.component||'—'),[s.url,s.color,s.size].filter(Boolean).join(' / '));d.append(ld)}
   card.append(d);root.append(card);
  }
