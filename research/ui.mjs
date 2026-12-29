@@ -9,17 +9,59 @@ const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.te
 function tab(hints){$('workPane').hidden=hints;$('hintsPane').hidden=!hints;$('tabWork').classList.toggle('primary',!hints);$('tabHints').classList.toggle('primary',hints);$('tabWork').setAttribute('aria-selected',String(!hints));$('tabHints').setAttribute('aria-selected',String(hints))}
 $('tabWork').onclick=()=>tab(false);$('tabHints').onclick=()=>tab(true);
 const partFields=[['supplier_url','仕入先URL①','url'],['supplier_url2','仕入先URL②','url'],['color','色（1688）','text'],['size','サイズ（1688）','text'],['option','オプション','text'],['quantity','構成数量','number'],['unit_yuan','仕入単価（元）','number'],['min_yuan','最安単価（元）','number'],['moq','最低発注数','number'],['part_sku','既存資材SKU（任意）','text'],['set_key','セットキー','text'],['role','構成役割','text'],['rakumart_memo','ラクマート備考','text']];
-function addPart(p=emptyPart(),editable=true){const card=el('div',undefined,'candidate grid');for(const [k,name,t] of partFields){const label=el('label',name),f=el('input');f.dataset.part=k;f.type=t;f.value=p[k]??'';f.disabled=!editable;if(t==='number'){f.min=k==='quantity'?'1':'0';f.step=['quantity','moq'].includes(k)?'1':'0.01'}label.append(f);card.append(label)}const b=el('button','構成品を削除');b.type='button';b.disabled=!editable;b.onclick=()=>{card.remove();markDirty()};card.append(b);$('components').append(card)}
+function addPart(p=emptyPart(),editable=true){
+ const card=el('div',undefined,'candidate grid part-card'),heading=el('h4','仕入れ情報','wide part-heading');card.append(heading);
+ const extra=el('details',undefined,'wide part-extra'),extraGrid=el('div',undefined,'grid');extra.append(el('summary','追加情報（任意）'),extraGrid);
+ const advanced=['supplier_url2','min_yuan','part_sku','set_key','role','rakumart_memo'];
+ for(const [k,name,t] of partFields){
+   const label=el('label',name,['supplier_url','supplier_url2','option','rakumart_memo'].includes(k)?'wide':'');
+   const f=el('input');f.dataset.part=k;f.type=t;f.value=p[k]??'';f.disabled=!editable;
+   if(t==='number'){f.min=k==='quantity'?'1':'0';f.step=['quantity','moq'].includes(k)?'1':'0.01'}
+   if(k==='supplier_url')f.placeholder='https://detail.1688.com/…';
+   if(k==='color')f.placeholder='例：黒';
+   if(k==='size')f.placeholder='例：M';
+   label.append(f);(advanced.includes(k)?extraGrid:card).append(label)
+ }
+ card.append(extra);const b=el('button','この構成品を削除','part-remove');b.type='button';b.disabled=!editable;b.onclick=()=>{card.remove();showVariation();refreshPartCost();markDirty();calculate()};card.append(b);$('components').append(card);
+}
 function details(){return {type:$('productType').value,multiplier:$('importMultiplier').value,test_qty:$('testQty').value,variation_group:$('productType').value==='variation'?$('variationGroup').value.trim():'',safety:$('safetyCheck').value,image_ng:$('imageNg').value.trim(),parts:[...$('components').children].map(c=>Object.fromEntries([...c.querySelectorAll('[data-part]')].map(f=>[f.dataset.part,f.value.trim()]))),fee_quote:feeQuote,keepa_market:keepaMarket}}
-function fillDetails(d={},editable=true){for(const [id,v] of Object.entries({productType:d.type||'single',importMultiplier:d.multiplier??30,testQty:d.test_qty??5,variationGroup:d.variation_group||'',safetyCheck:d.safety||'',imageNg:d.image_ng||''})){$(id).value=v;$(id).disabled=!editable}$('components').replaceChildren();for(const p of d.parts?.length?d.parts:[emptyPart()])addPart(p,editable);feeQuote=d.fee_quote||null;keepaMarket=d.keepa_market||null;showVariation();showKeepa();$('feeInfo').textContent=feeQuote?'取得済み（'+feeQuote.source+'・'+feeQuote.price+'円時点）':'手数料は未取得。競合ASINと販売予定価格を入力して取得してください。';for(const id of ['addComponent','calcImport','fetchCompetitor','fetchFees'])$(id).disabled=!editable||demo&&['fetchCompetitor','fetchFees'].includes(id)}
-$('addComponent').onclick=()=>{if($('components').children.length<30){addPart();markDirty()}};
+function fillDetails(d={},editable=true){for(const [id,v] of Object.entries({productType:d.type||'single',importMultiplier:d.multiplier??30,testQty:d.test_qty??5,variationGroup:d.variation_group||'',safetyCheck:d.safety||'',imageNg:d.image_ng||''})){$(id).value=v;$(id).disabled=!editable}$('components').replaceChildren();for(const p of d.parts?.length?d.parts:[emptyPart()])addPart(p,editable);feeQuote=d.fee_quote||null;keepaMarket=d.keepa_market||null;showVariation();showKeepa();$('feeInfo').textContent=feeQuote?'取得済み（'+feeQuote.source+'・'+feeQuote.price+'円時点）':'手数料は未取得。競合ASINと販売予定価格を入力して取得してください。';for(const id of ['addComponent','calcImport','fetchCompetitor','fetchFees'])$(id).disabled=!editable||demo&&['fetchCompetitor','fetchFees'].includes(id);showVariation()}
+$('addComponent').onclick=()=>{if($('productType').value!=='variation'&&$('components').children.length<30){addPart();showVariation();refreshPartCost();markDirty();calculate()}};
 $('calcImport').onclick=()=>{const d=details();if(d.type==='variation'&&d.parts.length>1){message('バリエーションは色・サイズごとに別候補として計算してください。');return}const n=importCost(d.parts,d.multiplier);if(n===null){message('全構成品の仕入単価・構成数量・換算係数を確認してください。');return}$('f_cost').value=n;markDirty();const p=d.parts[0];if(p.supplier_url&&!$('f_supplier_url').value)$('f_supplier_url').value=p.supplier_url;calculate();message('推定輸入原価を反映しました。')};
 function message(t=''){ $('message').textContent=t;$('message').hidden=!t; }
 function option(select,value,label){const o=el('option',label);o.value=value;select.append(o)}
 for(const s of stores){option($('storeFilter'),s,s);option($('amazonStore'),s,s);}for(const [s,l] of Object.entries(labels))option($('statusFilter'),s,l);
-for(const [key,label,type] of types){const l=el('label',label,type==='textarea'||key==='supplier_url'?'wide':'');const n=el(type==='select'?'select':type==='textarea'?'textarea':'input');n.id='f_'+key;if(type==='select')stores.forEach(s=>option(n,s,s));else if(type!=='textarea')n.type=type;if(type==='number'){n.min='0';n.step=['rank','reviews','monthly_sales'].includes(key)?'1':'any'}if(key==='title'){n.required=true;n.maxLength=300}if(key==='asin'){l.className='wide';n.placeholder='https://www.amazon.co.jp/dp/…'}if(key==='price')n.placeholder='競合価格を自動取得（変更可）';l.append(n);if(['keyword','supplier_url'].includes(key)){l.hidden=true;n.type='hidden'}if(key==='fee_rate')l.id='feeRateLabel';(['store','asin','price'].includes(key)?$('quickFields'):$('fields')).append(l)}
+for(const [key,label,type] of types){const l=el('label',label,type==='textarea'||['supplier_url','title','evidence'].includes(key)?'wide':'');const n=el(type==='select'?'select':type==='textarea'||key==='title'?'textarea':'input');n.id='f_'+key;if(type==='select')stores.forEach(s=>option(n,s,s));else if(type!=='textarea'&&key!=='title')n.type=type;if(type==='number'){n.min='0';n.step=['rank','reviews','monthly_sales'].includes(key)?'1':'any'}if(key==='title'){n.required=true;n.maxLength=300}if(key==='asin'){l.className='wide';n.placeholder='https://www.amazon.co.jp/dp/…'}if(key==='price')n.placeholder='競合価格を自動取得（変更可）';l.append(n);if(['keyword','supplier_url'].includes(key)){l.hidden=true;n.type='hidden'}if(key==='fee_rate')l.id='feeRateLabel';(['store','asin','price'].includes(key)?$('quickFields'):['cost','fee_rate','fba','ad_rate','other'].includes(key)?$('feeFields'):key==='evidence'?$('marketFields'):['notes','differentiation'].includes(key)?$('reviewFields'):$('fields')).append(l)}
 function record(){let r={};for(const [k,,t] of types){let v=$('f_'+k).value.trim();r[k]=t==='number'?(v===''?null:Number(v)):v;}r.asin=r.asin?(asinOf(r.asin)||r.asin):null;r.research_details=details();r.supplier_url=r.research_details.parts[0]?.supplier_url||null;return r}
-function calculate(){const r=record(),p=profit(r);const n=$('feeAmount');if(n)n.textContent=p?'販売手数料 '+p.saleFee.toLocaleString('ja-JP')+'円（'+Number(r.fee_rate).toFixed(1)+'%）／ FBA '+Number(r.fba).toLocaleString('ja-JP')+'円 ／ その他 '+Number(r.other).toLocaleString('ja-JP')+'円 ／ 合計 '+(p.saleFee+Number(r.fba)+Number(r.other)).toLocaleString('ja-JP')+'円':'販売手数料・FBA手数料：未計算';if($('feeRateLabel'))$('feeRateLabel').hidden=!!feeQuote;$('quickNext').textContent=p?'詳細入力へ進む':'手動で詳細入力へ進む';$('quickNext').classList.toggle('primary',!!p&&p.margin>=35);$('calc').dataset.level=!p?'none':p.margin>=35?'good':'low';$('calc').textContent=p?'概算粗利（広告費差引前） '+Math.round(p.gross).toLocaleString()+'円 / '+p.margin.toFixed(1)+'%（'+(p.margin>=35?'目標35%達成':'目標35%未達')+'）｜広告差引後 '+Math.round(p.afterAds).toLocaleString()+'円':quickMode?'利益率はまだ未計算です。競合URL・仕入単価・構成数量を入力して計算してください。':'概算利益：価格・原価・手数料・広告費率・その他費用を入力してください。'}
+const money=n=>n==null||!Number.isFinite(Number(n))?'未取得':Number(n).toLocaleString('ja-JP',{maximumFractionDigits:2})+'円';
+const minus=n=>n==null?'未取得':(Number(n)===0?'0円':'−'+money(n));
+function quoteSource(){
+ if(!feeQuote)return null;
+ const t=new Date(feeQuote.fetchedAt),date=Number.isFinite(t.getTime())?t.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+ return 'Amazon公式見積'+(date?'（'+date+' 取得・日本時間）':'')+(feeQuote.cached?'・キャッシュ':'')+'。保管料等は別途。';
+}
+function calculate(){
+ const r=record(),p=profit(r),fees=profit({...r,cost:0,ad_rate:0}),rate=r.fee_rate==null?'':Number(r.fee_rate).toFixed(1)+'%';
+ const valid=n=>n!=null&&Number.isFinite(Number(n))&&Number(n)>=0;
+ const referral=fees?.saleFee??(valid(r.price)&&Number(r.price)>0&&valid(r.fee_rate)&&Number(r.fee_rate)<=100?Math.round(Number(r.price)*Number(r.fee_rate)/100):null);
+ const total=referral!=null&&valid(r.fba)&&valid(r.other)?referral+Number(r.fba)+Number(r.other):null;
+ const values={detailFee:money(referral),detailFeeRate:rate,detailFba:money(r.fba),detailOther:money(r.other),detailFeeTotal:money(total),detailFeeSource:quoteSource()||(total!=null?'手動試算（Amazon公式見積未確認）':'未取得。販売予定価格の手数料を取得してください。')};
+ for(const [id,v] of Object.entries(values))$(id).textContent=v;
+ if($('feeRateLabel'))$('feeRateLabel').hidden=!!feeQuote;
+ if(feeQuote)$('feeInfo').textContent=quoteSource();
+ else if(total!=null)$('feeInfo').textContent='手動試算。Amazon公式手数料を取得すると正確な見積りを確認できます。';
+ $('quickNext').textContent=p?'詳細入力へ進む':'手動で詳細入力へ進む';
+ $('quickNext').classList.toggle('primary',!!p&&p.margin>=35);
+ $('calc').dataset.level=!p?'none':p.margin>=35?'good':'low';
+ $('calcEmpty').hidden=!!p;$('calcBody').hidden=!p;
+ $('calcEmpty').textContent=quickMode?'利益率はまだ未計算です。競合URL・仕入単価・構成数量を入力して計算してください。':'利益率は未計算です。価格・原価・手数料を確認してください。';
+ if(p){
+   const out={profitPrice:money(r.price),profitCost:minus(r.cost),profitFee:minus(p.saleFee),profitFeeRate:rate,profitFba:minus(r.fba),profitOther:minus(r.other),profitExpenses:minus(Number(r.cost)+p.saleFee+Number(r.fba)+Number(r.other)),profitGross:money(p.gross),profitMargin:p.margin.toFixed(1)+'%',profitTarget:p.margin>=35?'目標35%達成':p.margin>=30?'目標35%未達（30%以上）':'目標35%未達（30%未満）',profitAds:Number(r.ad_rate)>0?'広告費 '+minus(p.ad)+'（'+Number(r.ad_rate)+'%）／広告差引後 '+money(p.afterAds):'広告費は未反映です（0%で試算）。'};
+   for(const [id,v] of Object.entries(out))$(id).textContent=v;
+ }
+ $('finalProfit').textContent=p?'最終確認：推定輸入原価 '+money(r.cost)+' ／ 概算粗利 '+money(p.gross)+'（'+p.margin.toFixed(1)+'%・広告費差引前）':'最終確認：利益率未計算';
+ if($('submissionHelp'))$('submissionHelp').textContent=r.research_details.type==='variation'?'バリエーションは保存後、承認申請を利用してください。一括提出は未対応です。':'単品・セットは保存後、商品マスター・画像外注へ直接提出できます。既存資材SKUの再利用は接続確認中です。';
+}
 function setQuick(on){quickMode=on;$('quickEntry').hidden=!on;$('quickNextRow').hidden=!on;$('detailEntry').hidden=on}
 function syncQuickCost(){
  if(!quickMode)return;
@@ -36,9 +78,20 @@ function syncQuickCost(){
 }
 for(const id of ['quickUnit','quickQuantity','quickMultiplier'])$(id).addEventListener('input',syncQuickCost);
 $('quickNext').onclick=()=>{syncQuickCost();setQuick(false);$('detailEntry').scrollIntoView({behavior:'smooth',block:'start'})};
-$('form').addEventListener('input',()=>{markDirty();calculate()});
-function showVariation(){const variation=$('productType').value==='variation';$('variationInfo').hidden=!variation;if(variation&&!$('variationGroup').value)$('variationGroup').value=crypto.randomUUID(); }
-$('productType').addEventListener('change',()=>{showVariation();markDirty();calculate()});
+function refreshPartCost(){
+ const d=details(),n=d.type==='variation'&&d.parts.length!==1?null:importCost(d.parts,d.multiplier);
+ $('f_cost').value=n??'';
+}
+$('form').addEventListener('input',e=>{if(!quickMode&&(e.target.id==='importMultiplier'||['quantity','unit_yuan'].includes(e.target.dataset.part)))refreshPartCost();markDirty();calculate()});
+function showVariation(){
+ const type=$('productType').value,variation=type==='variation',parts=$('components').children;
+ $('variationInfo').hidden=!variation;if(variation&&!$('variationGroup').value)$('variationGroup').value=crypto.randomUUID();
+ $('variationWarning').hidden=!variation||parts.length<=1;
+ $('addComponent').hidden=variation;
+ $('typeHelp').textContent=type==='set'?'同じ商品を複数個で売るときは構成数量を入力。異なる商品を組み合わせるときだけ構成品を追加します。':variation?'1種類（1 SKU）ずつ仕入れ情報を入力します。':'販売する商品1個分の仕入れ情報を入力します。工場が1セットで販売しているものは構成数量1です。';
+ for(let i=0;i<parts.length;i++)parts[i].firstElementChild.textContent=variation?'今回登録する色・サイズ':type==='set'?'構成品 '+(i+1):'仕入れ商品 '+(i+1);
+}
+$('productType').addEventListener('change',()=>{showVariation();if($('productType').value==='variation'&&$('components').children.length!==1)refreshPartCost();markDirty();calculate()});
 function showKeepa(){const n=$('keepaMarketStatus');if(n)n.textContent=keepaMarket?(keepaMarket.ratingCount!=null?'Keepa 評価件数 '+keepaMarket.ratingCount+'件':'Keepa 評価件数未取得')+' ／ '+(keepaMarket.monthlySoldLowerBound!=null?'過去1か月 '+keepaMarket.monthlySoldLowerBound+'点以上（下限）':'月間購入表示なし'):'Keepaデータ：未取得（手入力可）'}
 function applyKeepa(row,fetchedAt){if(!row||row.asin!==asinOf($('f_asin').value))return;keepaMarket={...row,fetchedAt};if(row.ratingCount!=null&&!$('f_reviews').value)$('f_reviews').value=row.ratingCount;if(row.monthlySoldLowerBound!=null&&!$('f_monthly_sales').value)$('f_monthly_sales').value=row.monthlySoldLowerBound;showKeepa();$('f_evidence').value+=' ／ Keepa '+fetchedAt+'（評価件数 '+(row.ratingCount??'未取得')+'・月間購入表示 '+(row.monthlySoldLowerBound!=null?row.monthlySoldLowerBound+'点以上':'未取得')+'）';}
 async function supplementKeepa(asin){if(demo)return;try{const {data,error}=await db.functions.invoke('hs-research-keepa',{body:{asin}});if(error||!data?.data){$('keepaMarketStatus').textContent=data?.status==='limit'?'Keepa本日の上限・間隔に到達（手入力可）':'Keepa未取得（手入力可）';return}applyKeepa(data.data,data.fetchedAt)}catch{$('keepaMarketStatus').textContent='Keepa未取得（手入力可）'}}
@@ -92,7 +145,7 @@ async function fetchFeeData(asin,store,price){
  const q=await marketRequest('fees',asin,store,price);
  if(q.asin!==asin||q.price!==price||!Number.isFinite(q.referralFee)||!Number.isFinite(q.fbaFee))throw Error('手数料の照合に失敗しました。');
  feeQuote={...q,store};$('f_fee_rate').value=q.feeRate;$('f_fba').value=q.fbaFee;$('f_other').value=q.otherFee;
- $('feeInfo').textContent='Amazon公式見積：販売手数料 '+q.referralFee+'円 / FBA '+q.fbaFee+'円 / その他 '+q.otherFee+'円（'+q.fetchedAt+'・保管料等は別途）'+(q.cached?'／キャッシュ':'');
+ $('feeInfo').textContent=quoteSource();
  markDirty();calculate();
 }
 $('fetchCompetitor').onclick=()=>run(async()=>{const asin=asinOf($('f_asin').value),store=$('f_store').value;if(!asin)throw Error('競合ASINを確認してください。');await fetchCompetitorData(asin,store);message('競合情報を取得しました。販売予定価格を確認し手数料を取得してください。')});
