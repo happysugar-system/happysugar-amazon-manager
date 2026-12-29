@@ -1,4 +1,4 @@
-export const emptyPart=()=>({supplier_url:'',supplier_url2:'',color:'',size:'',option:'',quantity:1,unit_yuan:'',min_yuan:'',moq:'',role:'本体',part_sku:'',set_key:'',rakumart_memo:''});
+export const emptyPart=()=>({supplier_url:'',supplier_url2:'',supplier_url2_purpose:'',color2:'',size2:'',image_reference_url:'',image_reference_color:'',image_reference_size:'',color:'',size:'',option:'',quantity:1,unit_yuan:'',min_yuan:'',moq:'',role:'本体',part_sku:'',set_key:'',rakumart_memo:''});
 export function importCost(parts,multiplier){
  const rate=Number(multiplier);if(multiplier===''||!Number.isFinite(rate)||rate<=0||!parts?.length)return null;
  let sum=0;
@@ -21,3 +21,16 @@ export function optionNumbers(value){
  return parts.every(x=>/^(?:[1-9]|1[0-9]|2[01])$/.test(x))?[...new Set(parts.map(Number))].sort((a,b)=>a-b):null;
 }
 export const memoRequired=value=>optionNumbers(value)?.some(n=>[4,6,10,13,16].includes(n))||false;
+
+export function sameVariation(a,b){
+ const d=a?.research_details,e=b?.research_details;
+ return !!(a?.owner_id===b?.owner_id&&a?.store===b?.store&&d?.type==='variation'&&e?.type==='variation'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(d.variation_group||'')&&d.variation_group===e.variation_group);
+}
+export function supplierLinkError(parts){
+ for(const p of parts||[]){
+  if(p.supplier_url2&&(!['backup','image'].includes(p.supplier_url2_purpose)||!String(p.color2||'').trim()||!String(p.size2||'').trim()))return '仕入先URL②の用途・色・サイズを入力してください。該当しない色・サイズは「なし」と記載してください。';
+  if(!p.supplier_url2&&(p.color2||p.size2))return 'URL②の色・サイズを入力した場合はURL②も入力してください。';
+  if(!p.image_reference_url&&(p.image_reference_color||p.image_reference_size))return '画像参考URLも入力してください。';
+ }
+ return '';
+}
