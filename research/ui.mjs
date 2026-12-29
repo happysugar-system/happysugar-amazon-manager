@@ -8,24 +8,24 @@ let keepaMarket=null;let feeQuote=null,dirty=false,quickMode=false,quickMarket=n
 const el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n};
 function tab(hints){$('workPane').hidden=hints;$('hintsPane').hidden=!hints;$('tabWork').classList.toggle('primary',!hints);$('tabHints').classList.toggle('primary',hints);$('tabWork').setAttribute('aria-selected',String(!hints));$('tabHints').setAttribute('aria-selected',String(hints))}
 $('tabWork').onclick=()=>tab(false);$('tabHints').onclick=()=>tab(true);
-const partFields=[['supplier_url','実際の仕入先URL①','url'],['image_reference_url','画像制作専用の参考URL（発注しない）','url'],['image_reference_color','画像参考URLの色','text'],['image_reference_size','画像参考URLのサイズ','text'],['color','URL①の色（1688）','text'],['size','URL①のサイズ（1688）','text'],['option','オプション','text'],['quantity','構成数量','number'],['unit_yuan','仕入単価（元）','number'],['min_yuan','最安単価（元）','number'],['moq','最低発注数','number'],['part_sku','既存資材SKU（任意）','text'],['set_key','セットキー','text'],['role','構成役割','text'],['rakumart_memo','ラクマート備考','text']];
+const partFields=[['supplier_url','実際の仕入先URL①','url'],['image_reference_url','画像制作専用の参考URL（発注しない）','url'],['image_reference_color','画像参考URLの色','text'],['image_reference_size','画像参考URLのサイズ','text'],['color','URL①の色（1688）','text'],['size','URL①のサイズ（1688）','text'],['quantity','構成数量','number'],['unit_yuan','仕入単価（元）','number'],['min_yuan','最安単価（元）','number'],['moq','最低発注数','number'],['option','オプション','text'],['part_sku','既存資材SKU（任意）','text'],['set_key','セットキー','text'],['role','構成役割','text'],['rakumart_memo','ラクマート備考','text']];
 function addPart(p=emptyPart(),editable=true){
- const card=el('div',undefined,'candidate grid part-card'),heading=el('h4','仕入れ情報','wide part-heading');card.append(heading);
+ const card=el('div',undefined,'grid part-card'),heading=el('h4','仕入れ情報','wide part-heading');card.append(heading);
  const extra=el('section',undefined,'wide part-extra'),extraGrid=el('div',undefined,'grid');const imageGrid=el('div',undefined,'grid reference-grid');const supplierList=el('div',undefined,'supplier-list');
- const addSupplier=el('button','＋ 仕入れ先を追加');addSupplier.type='button';addSupplier.disabled=!editable;
+ const addSupplier=el('button','＋ 仕入れ先を追加','supplier-add');addSupplier.type='button';addSupplier.disabled=!editable;
  const rows=[];const labels=['url','purpose','color','size'];
  function renumber(){rows.forEach((row,i)=>{row.heading.textContent='仕入先URL'+(i+2);row.remove.textContent='仕入先URL'+(i+2)+'を削除'});addSupplier.disabled=!editable||rows.length>=MAX_EXTRA_SUPPLIERS}
  function addSupplierRow(data={}){
-   const panel=el('section',undefined,'candidate grid'),heading=el('h4','','wide'),inputs={};panel.append(heading);
-   for(const [k,name,t] of [['url','URL','url'],['purpose','用途','select'],['color','色（該当なしは「なし」）','text'],['size','サイズ（該当なしは「なし」）','text']]){
-    const label=el('label',name,['url','purpose'].includes(k)?'wide':''),f=el(t==='select'?'select':'input');if(t==='select'){for(const [v,l] of [['','用途を選択'],['backup','予備の仕入先（発注候補）'],['image','画像制作の参考のみ（発注しない）']])option(f,v,l)}else f.type=t;f.value=data[k]??'';f.disabled=!editable;inputs[k]=f;label.append(f);panel.append(label);
+   const panel=el('section',undefined,'grid supplier-row'),heading=el('h4','','wide'),inputs={};panel.append(heading);
+   for(const [k,name,t] of [['url','URL','url'],['purpose','用途','select'],['color','色','text'],['size','サイズ','text']]){
+    const label=el('label',name,['url','purpose'].includes(k)?'wide':''),f=el(t==='select'?'select':'input');if(t==='select'){for(const [v,l] of [['','用途を選択'],['backup','予備の仕入先（発注候補）'],['image','画像制作の参考のみ（発注しない）']])option(f,v,l)}else f.type=t;if(k==='color'||k==='size')f.placeholder='該当なしは「なし」';f.value=data[k]??'';f.disabled=!editable;inputs[k]=f;label.append(f);panel.append(label);
    }
    const remove=el('button','', 'part-remove');remove.type='button';remove.disabled=!editable;const row={heading,inputs,remove,panel};remove.onclick=()=>{if(!editable)return;rows.splice(rows.indexOf(row),1);panel.remove();renumber();markDirty();calculate()};panel.append(remove);rows.push(row);supplierList.append(panel);renumber();
  }
  for(const row of additionalSuppliers(p))addSupplierRow(row);
  addSupplier.onclick=()=>{if(editable&&rows.length<MAX_EXTRA_SUPPLIERS){addSupplierRow();markDirty();calculate()}};
  card.supplierRows=rows;card.addSupplierButton=addSupplier;card.additionalSuppliers=()=>rows.map(row=>Object.fromEntries(labels.map(k=>[k,row.inputs[k].value.trim()]))).filter(r=>Object.values(r).some(Boolean));
- extra.append(el('h4','仕入れ先の追加情報'),supplierList,addSupplier,el('span','予備仕入先や画像用URLは必要な分だけ追加できます。原価・発注にはURL①のみ使用。','subtle'),extraGrid);
+ extra.append(el('h4','仕入れ先の追加情報'),el('p','予備仕入先・画像参考用。原価・発注にはURL①のみ使用。色・サイズがない場合は「なし」と入力。','supplier-help'),supplierList,addSupplier,el('h4','仕入れ・発注の補足','supplier-notes-heading'),extraGrid);
  if(p.image_reference_url||p.image_reference_color||p.image_reference_size)extra.append(el('h4','画像制作用の参考（発注しない）','reference-title'),imageGrid);
  const advanced=['supplier_url2','supplier_url2_purpose','color2','size2','image_reference_url','image_reference_color','image_reference_size','min_yuan','part_sku','set_key','role','rakumart_memo'];
  const fields={};let autoOptions=editable&&(p.option_auto==='1'||p.option_auto===undefined&&!String(p.option??'').trim()),checks=[];
