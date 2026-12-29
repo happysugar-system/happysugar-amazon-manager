@@ -36,7 +36,7 @@ Deno.serve(async req=>{
  claimed=rows.map((c:any)=>c.id);
  // No retry after the atomic claim. Save known allocations; any ambiguity remains locked.
  const first=await gas(config,'batch_new_product_submit',{packets});
- if(aligned(first,rows.length))for(let i=0;i<rows.length;i++){const x=first.results[i];if(x?.ok&&!x.duplicate&&(x.ourSku||x.sku||x.setSku))await patch!(rows[i].id,{status:'master_registered',our_sku:String(x.ourSku||x.sku||x.setSku),jan:String(x.jan||x.setJan||''),message:'子SKU採番・バリエーション連携中'})}
+ if(aligned(first,rows.length))for(let i=0;i<rows.length;i++){const x=first.results[i];if(x?.ok&&!x.duplicate&&(x.ourSku||x.sku||x.setSku))await patch!(rows[i].id,{status:'master_registered',our_sku:String(x.ourSku||x.sku||x.setSku),jan:String(x.jan||x.setJan||''),sheet_components:Array.isArray(x.setItems)?x.setItems.map((p:any)=>({sku:p.sku,qty:Number(p.qty)})):null,message:'子SKU採番・バリエーション連携中'})}
  const routes=groupRoutes(first,packets);
  const result=await gas(config,'var_adopt_sets',adoptPayload(routes));
  if(result?.varParent)for(const id of claimed)await patch!(id,{parent_sku:String(result.varParent)});

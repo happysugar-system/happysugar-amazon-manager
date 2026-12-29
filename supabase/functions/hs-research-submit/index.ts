@@ -41,7 +41,7 @@ Deno.serve(async req=>{
  const route=routedPacket(packet,first);
  const result=await gas(config,'batch_new_product_submit',{packets:[route.packet]});
  if(!routeOK(result,route.sku))throw Error('route response incomplete');
- await patch(claimed!,{status:'complete',our_sku:route.sku,jan:route.jan,message:'商品マスター・画像外注連携完了'});
+ await patch(claimed!,{status:'complete',our_sku:route.sku,jan:route.jan,sheet_components:route.packet.items.map(x=>({sku:x.sku,qty:x.qty})),message:'商品マスター・画像外注連携完了'});
  return reply({status:'complete',our_sku:route.sku,jan:route.jan});
  }catch(e){if(claimed&&patch)try{await patch(claimed,{status:'needs_check',message:'送信結果確認が必要です。二重発番防止のため再送を停止しました。'})}catch{};return reply({message:claimed?'送信結果を確認できません。再送せず管理者へ確認してください。':'接続に失敗しました。'},502)}
 });

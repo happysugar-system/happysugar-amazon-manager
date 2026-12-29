@@ -35,3 +35,7 @@ export function plan(rows,record){
  const header=[];if(!h[6])header.push({range:'G1',values:[['セラー名']]});if(!h[7])header.push({range:'H1',values:[['アプリ管理ID']]});
  return {row:n,values,header};
 }
+export function legacySellers(rows){
+ const h=rows[0]||[];if(h[1]!=='ブランド名'||h[2]!=='レジリエンスストア'||h[4]!=='会社名'||h[5]!=='代表者名')throw Error('header');
+ return rows.slice(1).flatMap((r,i)=>r[7]&&h[7]==='アプリ管理ID'?[]:r.slice(1,7).some(x=>x!==null&&x!==undefined&&x!=='')?[{row:i+2,brand:val(r[1]),resilience:val(r[2]),seller_url:val(r[3]),company:val(r[4]),representative:val(r[5]),seller_name:val(r[6])}]:[]);
+}
