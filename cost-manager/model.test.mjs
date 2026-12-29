@@ -33,3 +33,14 @@ test('マスター構成数量が配送書の組数と違うと確定不可',()=
   assert.equal(r.results.length,0);
   assert.ok(r.details.some(d=>d.problems.includes('商品マスターのセット構成と不一致')));
 });
+
+test('配送書の購入代行手数料を数量配賦し、発注側と二重計上しない',()=>{
+  const d=fresh();d.documents[0].rakumartAgency=11;
+  assert.equal(calculate(d).results.length,0);
+  d.orders[0].agencyYen=0;
+  const r=calculate(d).results;assert.equal(r.length,2);assert.equal(r.reduce((s,a)=>s+a.costs.orderAgency,0),11);
+});
+test('原本照合の不一致を計算済みにしない',()=>{
+  const d=fresh();d.documents[0].issues=['原本の確認が必要'];
+  assert.equal(calculate(d).results.length,0);
+});
