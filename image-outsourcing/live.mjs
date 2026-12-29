@@ -119,7 +119,8 @@ function feeResult(r){const root=$('result');root.replaceChildren();$('paging').
   root.append(box);
  }
  if(r.unset||r.warnings.length)root.append(el('p','対象月未設定 '+r.unset+'件、選択月の重複・金額確認 '+r.warnings.length+'件は集計に含めていません。','live-warning'));
- for(const [label,key] of [['外注別','worker'],['店舗別','store'],['業務別','type']]){const group=new Map();for(const x of r.rows){const a=group.get(x[key])||[0,0];a[0]++;a[1]+=x.amount;group.set(x[key],a)}root.append(el('h3',label));table(root,['区分','対象件数','報酬'],[...group].map(([k,v])=>[k,v[0],money(v[1])]))}
+ for(const [label,key] of [['外注別','worker'],['店舗別','store'],['業務別','type']]){if(r.groupedSummary){root.append(el('h3',label));table(root,['区分','対象案件数','報酬'],r.groupedSummary.groups[key].map(x=>[x.label,x.count,money(x.amount)]));continue}const group=new Map();for(const x of r.rows){const a=group.get(x[key])||[0,0];a[0]++;a[1]+=x.amount;group.set(x[key],a)}root.append(el('h3',label));table(root,['区分','明細数','報酬'],[...group].map(([k,v])=>[k,v[0],money(v[1])]))}
+ if(r.groupedSummary?.unverified)root.append(el('p','案件の紐付けを確認できない明細 '+r.groupedSummary.unverified+'件は個別に数えています。','small'));
  const filter=el('input');filter.placeholder='担当者・店舗・SKUで明細検索';filter.type='search';const details=el('div');const draw=()=>{const q=filter.value.trim().toLowerCase();details.replaceChildren();const rows=r.rows.filter(x=>[x.worker,x.store,x.sku,x.type].some(s=>String(s).toLowerCase().includes(q)));table(details,['担当','店舗','OurSKU','業務','金額','支払状況'],rows.slice(0,100).map(x=>[x.worker,x.store,x.sku,x.type,money(x.amount),x.pay]));if(rows.length>100)details.append(el('p','先頭100件を表示。検索で絞り込めます。','small'))};filter.oninput=draw;root.append(el('h3','支払明細'),filter,details);draw();
 }
 async function load(reset=true){if(busy||!authId)return;if(reset)page=0;busy=true;const gen=++generation;$('refresh').disabled=true;$('prev').disabled=true;$('next').disabled=true;$('messageLive').textContent='読み込み中…';try{
