@@ -9,7 +9,7 @@ const source=readFileSync(new URL('./ui.mjs',import.meta.url),'utf8');
 class Element {
  constructor(){this.children=[];this.dataset={};this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};this.classList={toggle(){}}}
  append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}} replaceChildren(){this.children=[]}
- setAttribute(){} scrollIntoView(){} addEventListener(k,f){(this.listeners[k]??=[]).push(f)}
+ remove(){this.parent.children=this.parent.children.filter(n=>n!==this)} setAttribute(){} scrollIntoView(){} addEventListener(k,f){(this.listeners[k]??=[]).push(f)}
  input(v){this.value=v;for(const f of this.listeners.input||[])f({target:this})}
  set value(v){this._value=String(v)} get value(){return this._value??""}
  get firstElementChild(){return this.children[0]}
@@ -47,6 +47,13 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  assert.equal(r.title,'Mock title');assert.equal(r.cost,480);assert.equal(r.research_details.parts[0].quantity,'4');assert.equal(r.research_details.parts[0].option,'1,8');assert.equal(r.research_details.parts[0].option_auto,'1');assert.equal(r.research_details.type,'set');assert.equal(r.research_details.fee_quote.price,1700);assert.equal(r.research_details.keepa_market.ratingCount,87);
  const card=$('components').firstElementChild;const flatten=n=>[n,...n.children.flatMap(flatten)];
  const nodes=flatten(card),options=nodes.filter(n=>n.type==='checkbox');assert.equal(options.length,21);assert.equal(options[0].checked,true);assert.equal(options[7].checked,true);assert.equal(nodes.find(n=>n.textContent==='仕入れ先の追加情報').hidden,false);
+ assert.equal(card.supplierRows.length,0);assert.equal(card.querySelector('[data-part="image_reference_url"]'),undefined);
+ card.addSupplierButton.onclick();card.addSupplierButton.onclick();card.addSupplierButton.onclick();
+ for(const [i,row] of card.supplierRows.entries()){Object.assign(row.inputs.url,{value:'https://detail.1688.com/offer/'+(i+2)+'.html'});row.inputs.purpose.value=i===1?'image':'backup';row.inputs.color.value='色'+i;row.inputs.size.value='M'}
+ const saved=vm.runInContext('details().parts[0]',context);assert.equal(saved.additional_suppliers.length,3);assert.equal(saved.supplier_url2,saved.additional_suppliers[0].url);assert.equal(saved.unit_yuan,'4');
+ card.supplierRows[1].remove.onclick();assert.equal(card.supplierRows.length,2);assert.equal(card.supplierRows[1].heading.textContent,'仕入先URL3');assert.equal(vm.runInContext('details().parts[0].additional_suppliers[1].color',context),'色2');
+ context.oldPart={...saved,additional_suppliers:undefined,supplier_url2:saved.supplier_url2,supplier_url2_purpose:'backup',color2:'旧色',size2:'旧サイズ',image_reference_url:'https://detail.1688.com/offer/99.html'};
+ vm.runInContext('addPart(oldPart,false)',context);const oldCard=$('components').children[1];assert.equal(oldCard.supplierRows.length,1);assert.equal(oldCard.supplierRows[0].inputs.color.value,'旧色');assert.equal(oldCard.addSupplierButton.disabled,true);assert.equal(oldCard.querySelector('[data-part="image_reference_url"]').value,context.oldPart.image_reference_url);oldCard.remove();
  options[1].checked=true;options[1].onchange();assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1,2,8');assert.equal(vm.runInContext('record().research_details.parts[0].option_auto',context),'0');card.querySelector('[data-part="quantity"]').value='1';card.syncOptions();assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1,2,8');
  card.querySelector('[data-part="quantity"]').value='4';card.syncOptions();
  
