@@ -7,3 +7,20 @@
 .batch-fee{font-size:13px;line-height:1.5;color:#315f56;font-weight:600;margin:7px 0 10px}.product-group-head .group-fee{font-weight:700;color:#245f5a;margin-left:auto}.rate-audit{border:1px solid #d5e6dd;background:#edf7f0;border-radius:9px;padding:12px;margin:10px 0}.rate-audit h3{margin:0 0 6px;font-size:15px}.rate-audit p{margin:4px 0}
 
 .primary-queue[data-queue=editUnassigned]{background:#f1eafd;border-color:#d9c9ee;color:#65439a}.primary-queue[data-queue=editUnassigned][aria-pressed=true]{border:2px solid #7852a9;background:#e6d8fa}.primary-queue[data-queue=editUnassigned] b,.tag.editUnassigned{background:#e3d8f7;color:#65439a}.primary-queues{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:640px){.primary-queues{grid-template-columns:1fr}}
+/* Daily workflow: review / next assignment / fees. Secondary management stays in the footer. */
+.staff-simple .main-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:0;margin-bottom:18px}
+.staff-simple .main-tabs button{white-space:normal;text-align:center;font-weight:700;padding:14px 6px;font-size:16px}
+.scope-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#eaf4f1;border:1px solid #d0e4dd;border-radius:9px;padding:10px 13px;margin:0 0 12px;color:#265d52}
+.scope-bar strong{display:block;font-size:17px}.scope-bar span{display:block;font-size:12px;color:#55776d;margin-top:2px}
+.scope-bar button{font-size:13px;padding:9px 12px;white-space:nowrap;background:white}
+.staff-simple .job-actions .primary-action{background:#edf5f2;color:#1d6055;border-color:#a4cdc0}
+.staff-simple .job-actions .approve-action{background:#16804a;border-color:#16804a;color:#fff}
+.staff-simple .job-actions button,.staff-simple .job-actions a{min-height:40px}
+.staff-simple .worker-grid .ready-card{border-left-color:#16804a;background:#f3fbf6}
+.worker-count{font-size:14px;font-weight:700;color:#354d48}
+.staff-simple .dispatch-action{display:block;width:100%;text-align:center;background:#16804a;color:white;border-color:#16804a;padding:12px}
+.staff-simple .live-fee-totals{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fee-details{margin-top:18px;background:white;border:1px solid #dce5e4;border-radius:9px;padding:12px;color:#405952}.fee-details>summary{cursor:pointer;font-weight:700}
+.more-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;max-width:520px}
+@media(max-width:640px){.staff-simple .main-tabs button{font-size:14px;padding:12px 4px}.staff-simple .job-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.staff-simple .job-actions .primary-action,.staff-simple .job-actions .approve-action{grid-column:1/-1;font-size:15px;padding:10px}.staff-simple .live-fee-totals{gap:6px}.staff-simple .live-fee-totals .stat{padding:9px 6px}.staff-simple .live-fee-totals .stat strong{font-size:17px}.staff-simple .live-fee-totals .stat:first-child{grid-column:1/-1}.staff-simple .live-fee-totals{grid-template-columns:repeat(2,minmax(0,1fr))}.staff-simple .live-fee-totals .stat:first-child strong{font-size:27px}}
+.next-ready{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px;background:#e3f5e8;border:1px solid #b5d9bd;border-radius:9px;margin:12px 0;color:#20673e}.next-ready .dispatch-action{width:auto}@media(max-width:640px){.next-ready{align-items:stretch;flex-direction:column}}
