@@ -31,7 +31,9 @@ def inspect_case(account,delivery,permit,invoice,order_index,legacy_index):
             issues.append('旧発注明細が重複・競合');counts['conflict']+=1;continue
         else:
             issues.append('発注明細が見つからない');counts['missing']+=1;continue
-        if not row['asin'] or src['asin']!=row['asin']:
+        if not row['asin'] and not src['asin']:
+            issues.append('ASINなしの同枠商品など：セット構成との紐付けが必要');counts['asinMissing']+=1
+        elif not row['asin'] or not src['asin'] or src['asin']!=row['asin']:
             issues.append('発注明細と配送明細のASIN不一致');counts['asinMismatch']+=1
         if money(src['unit'])!=money(row['unit']):
             issues.append('発注単価と配送単価が不一致');counts['unitMismatch']+=1
