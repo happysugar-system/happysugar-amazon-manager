@@ -67,4 +67,24 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  assert.equal($('f_asin').value,r.asin);assert.equal($('f_rank').value,'12');
  $('f_asin').input('B012345681');assert.equal($('f_rank').value,'');assert.equal($('f_reviews').value,'');assert.equal($('f_monthly_sales').value,'');assert.equal($('f_price').value,'');assert.equal($('f_fba').value,'');
 
+ // Multi-component set: all prices required, exact transfer, option defaults and no new API calls on edit.
+ vm.runInContext('edit()',context);$('quickType').value='set';$('quickType').listeners.change[0]();
+ $('quickUnit').input('3.5');$('quickQuantity').input('2');$('quickAddPart').onclick();
+ assert.equal($('f_cost').value,'');
+ const extra=$('quickExtraParts').children[0];extra.unit.input('1.2');extra.qty.input('3');
+ assert.equal($('f_cost').value,'318');assert.match($('quickCost').textContent,/318円/);
+ $('quickAddPart').onclick();assert.equal($('f_cost').value,'');$('quickExtraParts').children[1].children.at(-1).onclick();assert.equal($('f_cost').value,'318');
+ $('quickMultiplier').input('32');assert.equal($('f_cost').value,'340');
+ $('quickNext').onclick();
+ const setRecord=vm.runInContext('record()',context);
+ assert.equal(setRecord.research_details.type,'set');
+ assert.deepEqual(Array.from(setRecord.research_details.parts,p=>[p.unit_yuan,p.quantity,p.role,p.option]),[['3.5','2','本体','1,8'],['1.2','3','付属','1,8']]);
+ assert.equal(setRecord.cost,340);assert.equal(setRecord.research_details.multiplier,'32');
+ // Variation stays variation even with quantity 2, and does not allow extra components.
+ vm.runInContext('edit()',context);$('quickType').value='variation';$('quickType').listeners.change[0]();$('quickUnit').input('4');$('quickQuantity').input('2');
+ assert.equal($('quickAddPart').hidden,true);assert.equal($('f_cost').value,'240');$('quickNext').onclick();
+ const variationRecord=vm.runInContext('record()',context);assert.equal(variationRecord.research_details.type,'variation');assert.match(variationRecord.research_details.variation_group,/^[a-f0-9-]{36}$/);assert.equal(variationRecord.research_details.parts.length,1);
+ // New item resets the quick inputs and no prior values survive.
+ vm.runInContext('edit()',context);assert.equal($('quickType').value,'single');assert.equal($('quickExtraParts').children.length,0);assert.equal($('quickUnit').value,'');
+
 });

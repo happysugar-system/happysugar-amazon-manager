@@ -85,6 +85,34 @@ with sync_playwright() as p:
  assert '目標35%達成' in page.locator('#calc').inner_text()
  page.locator('#f_asin').fill('B012345680')
  assert page.locator('#f_price').input_value()=='' and '未計算' in page.locator('#calc').inner_text()
+ page.locator('#quickNew').click()
+ page.locator('#quickType').select_option('set')
+ page.locator('#quickUnit').fill('3.5')
+ page.locator('#quickQuantity').fill('2')
+ page.locator('#quickAddPart').click()
+ assert '未計算' in page.locator('#quickCost').inner_text()
+ extra=page.locator('#quickExtraParts .quick-part')
+ extra.get_by_label('仕入単価（元）').fill('1.2')
+ extra.get_by_label('構成数量（個）').fill('3')
+ assert '318円' in page.locator('#quickCost').inner_text()
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ page.locator('#f_asin').fill('B012345678')
+ page.locator('#quickCalculate').click();page.locator('#busy').wait_for(state='hidden')
+ assert page.locator('#profitCost').inner_text()=='−318円'
+ page.locator('#quickNext').click()
+ assert page.locator('#productType').input_value()=='set'
+ assert page.locator('[data-part=unit_yuan]').nth(1).input_value()=='1.2'
+ assert page.locator('[data-part=quantity]').nth(1).input_value()=='3'
+ assert page.locator('#f_cost').input_value()=='318'
+ page.locator('#new').click()
+ page.locator('#quickType').select_option('variation')
+ page.locator('#quickUnit').fill('4')
+ page.locator('#quickQuantity').fill('2')
+ assert page.locator('#quickAddPart').is_hidden()
+ page.locator('#quickNext').click()
+ assert page.locator('#productType').input_value()=='variation'
+ assert page.locator('#variationInfo').is_visible()
+ assert page.locator('#f_cost').input_value()=='240'
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  assert not errors,errors
  print('PASS quick step, mock API 3 calls, no re-fetch on cost edit, price re-quote, details, mock save, dirty lock, missing price, ASIN invalidation, phone width, no errors')
