@@ -1,4 +1,4 @@
-import {BOOKS,TAB,bookFor,plan} from './model.mjs';
+import {BOOKS,TAB,bookFor,plan,legacySellers} from './model.mjs';
 const headers={'Access-Control-Allow-Origin':'https://happysugar-system.github.io','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers});
 const env=(k:string)=>{const v=Deno.env.get(k);if(!v)throw Error('config');return v};
@@ -25,6 +25,13 @@ Deno.serve(async req=>{
  const tk=await token(),g=(path:string,init:RequestInit={})=>json('https://sheets.googleapis.com/v4/spreadsheets'+path,{...init,headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'}});
  const result=await Promise.all(Object.entries(BOOKS).map(async ([store,book])=>{try{const {rows}=await sheetRead(g,book);const header=rows[0]||[];return {store,ok:header[1]==='ブランド名'&&header[2]==='レジリエンスストア'&&header[4]==='会社名'&&header[5]==='代表者名'}}catch{return {store,ok:false}}}));
  return reply({status:'probe',books:result});
+ }
+ if(body.action==='list_legacy'){
+  const target=profile.display_name==='さち'&&access.all_stores&&Object.hasOwn(BOOKS,body.store)?BOOKS[body.store]:b;
+  if(!target)return reply({status:'no_book'});
+  const tk=await token(),g=(path:string,init:RequestInit={})=>json('https://sheets.googleapis.com/v4/spreadsheets'+path,{...init,headers:{Authorization:'Bearer '+tk,'Content-Type':'application/json'}});
+  const {rows}=await sheetRead(g,target);
+  return reply({status:'legacy',rows:legacySellers(rows)});
  }
  if(!b)return reply({status:'no_book'});
  if(!/^[0-9a-f-]{36}$/i.test(body.id||''))return reply({status:'invalid'},400);

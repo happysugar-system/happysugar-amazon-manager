@@ -15,7 +15,7 @@ export function parseSellerUrl(raw){
 const fields={seller_name:'sellerName',brand:'sellerBrand',resilience:'sellerResilience',company:'sellerCompany',representative:'sellerRepresentative'};
 export function initSellers({db,demo,user,admin,run}){
  const $=id=>document.getElementById(id),el=(tag,t,cls)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=t;if(cls)n.className=cls;return n};
- let page=0,next=false,loaded=false,selected=null,demoRows=[],lookupEpoch=0,autoValues={},previousUrl='',lookupBusy=false;
+ let legacyRows=[],legacyPage=0,legacyLoaded=false;let page=0,next=false,loaded=false,selected=null,demoRows=[],lookupEpoch=0,autoValues={},previousUrl='',lookupBusy=false;
  const table='hs_research_sellers',columns='id,owner_id,seller_url,seller_id,seller_name,brand,resilience,company,representative,updated_at';
  const setStatus=t=>{$('sellerStatus').textContent=t}, lookupStatus=t=>{$('sellerLookupStatus').textContent=t};
  function showLink(p){const a=$('sellerOpen');a.hidden=!p;if(p)a.href=p.url}
@@ -81,5 +81,29 @@ export function initSellers({db,demo,user,admin,run}){
   else{const q=selected?db.from(table).update(data).eq('id',selected.id).eq('updated_at',selected.updated_at):db.from(table).insert(data);const {data:result,error}=await q.select('id').maybeSingle();if(error?.code==='23505')throw Error('このセラーは登録済みです。履歴から編集してください。');if(error||!result)throw Error('保存できませんでした。最新の情報を確認してください。');savedId=result.id}
   const result=demo?'セラー情報を保存しました。':await sync(savedId);page=0;clear();setStatus(result);await load();
  })};
- return {open(){if(!loaded)void run(load)},load};
+ function renderLegacy(){
+  const list=$('legacyList');list.replaceChildren();
+  const q=$('legacySearch').value.trim().toLowerCase(),matches=legacyRows.filter(r=>!q||[r.brand,r.resilience,r.company,r.representative,r.seller_name,r.seller_url].some(v=>String(v||'').toLowerCase().includes(q)));
+  for(const r of matches.slice(legacyPage*25,legacyPage*25+25)){
+   const c=el('article',undefined,'candidate');c.append(el('h3',r.brand||r.seller_name||r.company||'名称未入力'),el('p',[r.seller_name,r.company,r.representative].filter(Boolean).join(' ／ '),'muted'));
+   if(r.resilience)c.append(el('p','レジリエンス：'+r.resilience));
+   const p=parseSellerUrl(r.seller_url);if(p){const a=el('a','セラーページ');a.href=p.url;a.target='_blank';a.rel='noopener noreferrer';c.append(a);if(p.id){const a=el('a','　商品一覧');a.href='https://www.amazon.co.jp/s?me='+p.id;a.target='_blank';a.rel='noopener noreferrer';c.append(a)}}else if(r.seller_url)c.append(el('p',r.seller_url,'muted'));
+   list.append(c);
+  }
+  $('legacyStatus').textContent=matches.length+'件（既存シート・閲覧用）';$('legacyPage').textContent=(legacyPage+1)+'ページ';$('legacyPrev').disabled=legacyPage===0;$('legacyNext').disabled=(legacyPage+1)*25>=matches.length;
+ }
+ async function loadLegacy(){
+  if(demo)return;
+  if(admin&&!$('legacyStore').value){$('legacyStatus').textContent='閲覧する店舗を選択してください。';return}
+  legacyRows=[];legacyPage=0;legacyLoaded=false;$('legacyList').replaceChildren();$('legacyStatus').textContent='読み込み中…';
+  try{const {data,error}=await db.functions.invoke('hs-research-seller-sheet',{body:{action:'list_legacy',store:admin?$('legacyStore').value:undefined}});if(error||data?.status!=='legacy')throw Error('read');legacyRows=data.rows||[];legacyLoaded=true;renderLegacy()}catch{$('legacyStatus').textContent='読み込みできませんでした。再度読み込んでください。'}
+ }
+ $('legacySellerPanel').hidden=demo;
+ $('legacyStoreWrap').hidden=!admin;
+ $('legacyRefresh').onclick=()=>run(loadLegacy);
+ $('legacyStore').onchange=()=>{legacyRows=[];legacyPage=0;legacyLoaded=false;$('legacyList').replaceChildren();$('legacyStatus').textContent='';$('legacyNext').disabled=true;$('legacyPrev').disabled=true;if($('legacyStore').value)void run(loadLegacy)};
+ $('legacySearch').oninput=()=>{legacyPage=0;renderLegacy()};
+ $('legacyPrev').onclick=()=>{legacyPage=Math.max(0,legacyPage-1);renderLegacy()};
+ $('legacyNext').onclick=()=>{legacyPage++;renderLegacy()};
+ return {open(){if(!loaded||(!legacyLoaded&&!admin&&!demo))void run(async()=>{if(!loaded)await load();if(!legacyLoaded&&!admin&&!demo)await loadLegacy()})},load};
 }
