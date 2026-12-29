@@ -16,7 +16,7 @@ try:
   base=f'http://127.0.0.1:{server.server_port}'
   page.goto(base+'/index.html')
   page.get_by_text('透明バルーンスティック 100本セット',exact=True).first.click()
-  page.locator('#detail').get_by_label('担当者').select_option('外注テストA')
+  page.get_by_label('担当者').select_option('外注テストA')
   page.get_by_role('button',name='配布する').click()
   assert '保存しました' in page.locator('#message').inner_text()
   page.get_by_role('link',name='外注用').click()
