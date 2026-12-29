@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Happysugar 原価管理（検証版）</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;color:#23313a;background:#f5f7f8;font-size:15px}*{box-sizing:border-box}body{margin:0}header{background:white;border-bottom:1px solid #dfe5e7}header>div,main{max-width:1050px;padding:20px;margin:auto}header>div{display:flex;gap:12px;align-items:center}h1{font-size:21px;margin:0}h2{font-size:17px;margin:0 0 14px}h3{font-size:15px}small,.muted{color:#52656c} .test{font-size:12px;background:#fff0d8;color:#80500c;border-radius:6px;padding:5px 8px}nav{display:flex;margin-bottom:18px;border-bottom:1px solid #d9e1e3;gap:20px}button,select,input{font:inherit}button{cursor:pointer;background:white;border:1px solid #c5d4d8;border-radius:8px;padding:9px 15px;color:#23313a}nav button{border:0;border-radius:0;background:none;padding:12px 5px;border-bottom:3px solid transparent}nav button[aria-selected=true]{font-weight:700;color:#166e62;border-color:#166e62}.primary{background:#166e62;color:white;border-color:#166e62}.panel{background:white;border:1px solid #dfe5e7;border-radius:12px;padding:20px;margin-bottom:15px}.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}.filters input{flex:1;min-width:180px}select,input[type=text],input[type=date]{padding:10px;border:1px solid #c5d4d8;border-radius:8px;background:white;color:#23313a;max-width:100%}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;border-bottom:1px solid #e8edef;padding:12px 9px}th{font-size:12px;color:#52656c;font-weight:600;background:#f8fafb}td.num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}.ok{color:#166e62}.warn{color:#9a5b0a}.metrics{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 20px}.metric{background:#f3f7f7;border-radius:8px;flex:1;min-width:115px;padding:12px}.metric b{display:block;font-size:24px;margin-top:3px}.file{border:1px dashed #b2c5c8;border-radius:8px;padding:15px;display:grid;gap:10px;margin:12px 0}#error{color:#b03830;white-space:pre-wrap}dialog{width:min(600px,92vw);max-height:85vh;border:1px solid #dfe5e7;border-radius:12px;padding:22px}dialog::backdrop{background:#0005}.detailhead{display:flex;gap:12px;align-items:center;justify-content:space-between}.detailgrid{display:grid;grid-template-columns:1fr auto;gap:9px}.detailgrid span:nth-child(even){font-variant-numeric:tabular-nums;text-align:right}.item{border-top:1px solid #e1e7e8;padding:10px 0} [hidden]{display:none!important}@media(max-width:600px){header>div,main{padding:14px}.panel{padding:14px}h1{font-size:18px}td,th{padding:9px 7px}.filters input{min-width:100%}}
+</style></head><body><header><div><h1>原価管理</h1><span class="test">検証版・本番未連携</span></div></header>
+<main>
+<nav aria-label="画面"><button id="tab-list" aria-selected="true">原価一覧</button><button id="tab-docs" aria-selected="false">書類取り込み・確認</button></nav>
+<p id="error" role="alert" hidden></p>
+<section id="list" class="panel">
+<h2>原価一覧</h2><p class="muted" id="period" hidden></p><div class="filters"><select id="account" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select><input id="search" type="text" placeholder="SKU・追跡番号で検索" aria-label="検索"></div>
+<div class="metrics"><div class="metric"><small>計算済みの商品</small><b id="count">0</b></div><div class="metric"><small>書類・明細の要確認</small><b id="pending">0</b></div></div>
+<div id="empty"><p>まず書類取り込みからデータを読み込んでください。</p><button id="to-docs" class="primary">書類取り込みへ</button></div>
+<div class="scroll" id="results" hidden><table><thead><tr><th>店舗 / SKU</th><th>最終出荷日</th><th>販売数</th><th>3か月平均原価</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<section id="docs" class="panel" hidden>
+<h2>書類取り込み・確認</h2><p class="muted">検証版では、裏側で取り込んだ明細・書類の確認データを読み込めます。本番や元ファイルは変更しません。</p>
+<label class="file">検証データの取り込み<input id="file" type="file" accept=".json,application/json"></label>
+<div class="filters"><button id="demo">ダミーデータで試す</button><button id="clear">データを消去</button></div>
+<div id="source" class="muted" aria-live="polite"></div><div id="candidates"></div>
+<div class="scroll"><table><thead><tr><th>店舗 / 追跡番号</th><th>状態</th><th>確認内容</th></tr></thead><tbody id="docrows"></tbody></table></div>
+</section>
+<dialog id="detail"><div class="detailhead"><h2>原価内訳</h2><button id="close">閉じる</button></div><div id="detailbody"></div></dialog>
+</main><script type="module" src="./ui.mjs"></script></body></html>

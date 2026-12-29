@@ -1,0 +1,20 @@
+export const demo={
+ products:[
+  {account:"HAPPYSUGAR",sku:"TEST-A-5個入",parts:[{sku:"TEST-A",quantity:5}]},
+  {account:"HAPPYSUGAR",sku:"TEST-BCセット",parts:[{sku:"TEST-B",quantity:1},{sku:"TEST-C",quantity:1}]},
+  {account:"Akaaka",sku:"TEST-D",parts:[{sku:"TEST-D",quantity:1}]}
+ ],
+ orders:[
+  {account:'HAPPYSUGAR',id:'TEST-O1',sku:'TEST-A',quantity:100,unitCny:2,domesticCny:10,optionCny:0,agencyYen:100,rate:20},
+  {account:'HAPPYSUGAR',id:'TEST-O2',sku:'TEST-B',quantity:20,unitCny:4,domesticCny:0,optionCny:5,agencyYen:0,rate:20},
+  {account:'HAPPYSUGAR',id:'TEST-O3',sku:'TEST-C',quantity:20,unitCny:3,domesticCny:5,optionCny:0,agencyYen:0,rate:20},
+  {account:'Akaaka',id:'TEST-O4',sku:'TEST-D',quantity:10,unitCny:1,domesticCny:0,optionCny:0,agencyYen:0,rate:20}
+ ],
+ shipments:[
+  {account:'HAPPYSUGAR',id:'TEST-S1',orderId:'TEST-O1',tracking:'TEST-001',date:'2026-12-25',productSku:'TEST-A-5個入',saleGroup:'1',quantity:100,packQty:5},
+  {account:'HAPPYSUGAR',id:'TEST-S2',orderId:'TEST-O2',tracking:'TEST-001',date:'2026-12-25',productSku:'TEST-BCセット',saleGroup:'2',quantity:20,packQty:1},
+  {account:'HAPPYSUGAR',id:'TEST-S3',orderId:'TEST-O3',tracking:'TEST-001',date:'2026-12-25',productSku:'TEST-BCセット',saleGroup:'2',quantity:20,packQty:1},
+  {account:'Akaaka',id:'TEST-S4',orderId:'TEST-O4',tracking:'TEST-002',date:'2026-12-26',productSku:'TEST-D',saleGroup:'1',quantity:10,packQty:1}
+ ],
+ documents:[{account:'HAPPYSUGAR',tracking:'TEST-001',verified:true,international:1000,duty:300,vat:500,localVat:100,agency:201,other:0}]
+};
