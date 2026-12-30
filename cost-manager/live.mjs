@@ -1,6 +1,7 @@
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import {receive,currentPacket,currentResults} from './ui.mjs';
 import {demo} from './demo.mjs';
+import {installOriginals} from './originals-ui.mjs';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
 let user=null, busy=false;
@@ -44,3 +45,5 @@ $('db-load').onclick=async()=>{
 };
 db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')safe()});
 authorize().then(async ok=>{if(ok){await list();sync()}}).catch(e=>{safe();$('auth-status').textContent='ログイン確認に失敗しました。'});
+
+installOriginals({db,receive,authorize});
