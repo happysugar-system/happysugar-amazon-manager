@@ -80,7 +80,7 @@ main:has(#home:not([hidden])) footer{color:#8d7969;margin-top:12px}
 <div class="portal-tools"><button type="button" id="portalRefresh">↻ 更新</button><button type="button" id="layoutEdit">並べ替え</button></div>
 <p id="layoutStatus" role="status" hidden></p>
 <section id="layoutEditor" hidden aria-labelledby="layoutTitle">
-<h3 id="layoutTitle">並べ替え</h3><p>≡ を押したまま移動、または ↑ ↓ で順番を変更できます。完了で本人のアカウントに保存します。</p>
+<h3 id="layoutTitle" tabindex="-1">並べ替え</h3><p>≡ を押したまま移動、または ↑ ↓ で順番を変更できます。完了で本人のアカウントに保存します。</p>
 <div id="layoutLists"></div>
 <div class="layout-actions"><button type="button" id="layoutReset">初期配置</button><button type="button" id="layoutCancel">キャンセル</button><button type="button" class="layout-save" id="layoutSave">完了</button></div>
 </section>
@@ -146,7 +146,7 @@ function drawLayoutEditor(focusKey,focusId,word){if(!draft)return;const lists=$(
  if(focusKey){const box=[...lists.children].find(n=>n.dataset.list===focusKey);const row=[...box?.querySelectorAll('.layout-row')||[]].find(n=>n.dataset.id===focusId);const btn=row?.querySelector(word==='上'?'.layout-move:nth-last-child(2)':'.layout-move:last-child');(btn&&!btn.disabled?btn:row?.querySelector('.layout-drag'))?.focus();}
 }
 function closeLayoutEditor(){draft=null;layoutDrag=null;$('layoutEditor').hidden=true;nav.hidden=false;$('layoutEdit').disabled=!layoutUser||layoutSaving;$('portalRefresh').disabled=layoutSaving;$('layoutSave').disabled=false;}
-function openLayoutEditor(){if(!layoutUser||layoutSaving)return;layoutRevision++;draft=cloneLayout(layout);$('layoutEditor').hidden=false;nav.hidden=true;$('layoutEdit').disabled=true;$('portalRefresh').disabled=true;layoutMessage();drawLayoutEditor();$('layoutCancel').focus();}
+function openLayoutEditor(){if(!layoutUser||layoutSaving)return;layoutRevision++;draft=cloneLayout(layout);$('layoutEditor').hidden=false;nav.hidden=true;$('layoutEdit').disabled=true;$('portalRefresh').disabled=true;layoutMessage();drawLayoutEditor();$('layoutTitle').focus({preventScroll:true});$('layoutEditor').scrollIntoView({block:'start'});}
 async function persistLayout(id,value,rev){
  const cached=cacheLayout(id,value,true);
  try{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);let result;try{result=await db.from('hs_portal_menu_layout').upsert({user_id:id,layout:value,updated_at:new Date().toISOString()},{onConflict:'user_id'}).abortSignal(controller.signal);}finally{clearTimeout(timer)}if(result.error)throw result.error;
@@ -161,7 +161,7 @@ async function switchLayoutUser(id){
  try{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),8000);let result;try{result=await db.from('hs_portal_menu_layout').select('layout').eq('user_id',id).maybeSingle().abortSignal(controller.signal);}finally{clearTimeout(timer)}if(result.error)throw result.error;if(layoutUser!==id||layoutRevision!==rev||draft)return;if(result.data?.layout){applyLayout(result.data.layout);cacheLayout(id,layout,false);}}catch{if(layoutUser===id&&layoutRevision===rev&&!draft)layoutMessage('クラウド同期を確認できないため、端末内の配置を表示しています。');}
 }
 $('layoutEdit').onclick=openLayoutEditor;
-$('layoutCancel').onclick=()=>{closeLayoutEditor();layoutMessage();};
+$('layoutCancel').onclick=()=>{closeLayoutEditor();layoutMessage();$('layoutEdit').focus({preventScroll:true});$('layoutEdit').scrollIntoView({block:'nearest'});};
 $('layoutReset').onclick=()=>{if(draft){draft=normalizeLayout(null);drawLayoutEditor();}};
 $('layoutSave').onclick=async()=>{if(!draft||!layoutUser||layoutSaving)return;const id=layoutUser,rev=++layoutRevision;const next=normalizeLayout(draft);layoutSaving=true;$('layoutSave').disabled=true;applyLayout(next);closeLayoutEditor();$('layoutEdit').disabled=true;$('portalRefresh').disabled=true;layoutMessage('保存中…');await persistLayout(id,next,rev);if(layoutUser===id&&layoutRevision===rev){layoutSaving=false;closeLayoutEditor();}};
 $('layoutLists').addEventListener('pointerdown',e=>{const handle=e.target.closest('.layout-drag');if(!handle||e.button!==0||!draft||layoutDrag)return;const row=handle.closest('.layout-row'),list=row.parentElement;layoutDrag={pointer:e.pointerId,handle,row,list,original:[...list.querySelectorAll('.layout-row')].map(n=>n.dataset.id)};row.classList.add('moving');handle.setPointerCapture(e.pointerId);e.preventDefault();});
