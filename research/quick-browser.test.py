@@ -44,6 +44,12 @@ with sync_playwright() as p:
  assert page.locator('#profitFba').inner_text()=='−318円'
  assert page.locator('#profitGross').inner_text()=='734円'
  assert [c['kind'] for c in page.evaluate('testCalls')]==['item','offers','fees']
+ page.locator('#quickRedo').click()
+ assert page.locator('#f_asin').input_value()=='B012345678'
+ assert page.locator('#quickUnit').input_value()=='3.5'
+ assert page.locator('#quickQuantity').input_value()=='4'
+ assert page.locator('#f_asin').evaluate('(el)=>document.activeElement===el')
+ assert len(page.evaluate('testCalls'))==3
  page.locator('#quickUnit').fill('4')
  assert '40.1%' in page.locator('#calc').inner_text()
  page.locator('#quickCalculate').click();page.locator('#busy').wait_for(state='hidden')
@@ -86,6 +92,12 @@ with sync_playwright() as p:
  page.locator('#f_asin').fill('B012345680')
  assert page.locator('#f_price').input_value()=='' and '未計算' in page.locator('#calc').inner_text()
  page.locator('#quickNew').click()
+ assert page.locator('#f_asin').input_value()==''
+ assert page.locator('#quickUnit').input_value()==''
+ assert page.locator('#quickQuantity').input_value()=='1'
+ assert page.locator('#f_price').input_value()==''
+ assert page.locator('#calcBody').is_hidden()
+ assert page.evaluate('testWrites.length')==1
  page.locator('#quickType').select_option('set')
  page.locator('#quickUnit').fill('3.5')
  page.locator('#quickQuantity').fill('2')
