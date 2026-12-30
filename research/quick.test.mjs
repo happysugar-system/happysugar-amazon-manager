@@ -9,7 +9,7 @@ const source=readFileSync(new URL('./ui.mjs',import.meta.url),'utf8');
 class Element {
  constructor(){this.children=[];this.dataset={};this.style={};this.value='';this.hidden=false;this.disabled=false;this.textContent='';this.listeners={};this.classList={toggle(){}}}
  append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n)}} replaceChildren(){this.children=[]}
- get parentElement(){return this.parent} after(n){n.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,n)} getAttribute(k){return this[k]??null} removeAttribute(k){delete this[k]} remove(){this.parent.children=this.parent.children.filter(n=>n!==this)} setAttribute(){} scrollIntoView(){} addEventListener(k,f){(this.listeners[k]??=[]).push(f)}
+ get parentElement(){return this.parent} after(n){n.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this)+1,0,n)} getAttribute(k){return this[k]??null} removeAttribute(k){delete this[k]} remove(){this.parent.children=this.parent.children.filter(n=>n!==this)} setAttribute(){} scrollIntoView(){} focus(){} addEventListener(k,f){(this.listeners[k]??=[]).push(f)}
  input(v){this.value=v;for(const f of this.listeners.input||[])f({target:this})}
  set value(v){this._value=String(v)} get value(){return this._value??""}
  get firstElementChild(){return this.children[0]}
@@ -38,6 +38,7 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  assert.match($('profitMargin').textContent,/43.7%/);
  assert.equal($('profitCost').textContent,'−420円');assert.equal($('profitFee').textContent,'−208円');assert.equal($('profitFba').textContent,'−318円');assert.equal($('profitExpenses').textContent,'−946円');assert.equal($('profitGross').textContent,'734円');assert.equal($('detailFeeTotal').textContent,'526円');
  assert.deepEqual(calls.map(x=>x.kind),['item','offers','fees']);assert.equal(keepaCalls.length,1);assert.equal($('f_reviews').value,'87');assert.equal($('f_monthly_sales').value,'100');assert.match($('keepaMarketStatus').textContent,/100点以上/);assert.match($('detailFee').textContent,/208円/);
+ $('quickRedo').onclick();assert.equal($('f_asin').value,'B012345678');assert.equal($('quickUnit').value,'3.5');assert.equal($('quickQuantity').value,'4');assert.equal(calls.length,3);assert.match($('profitMargin').textContent,/43.7%/);
  $('quickUnit').input('4');assert.match($('profitMargin').textContent,/40.1%/);
  await $('quickCalculate').onclick();assert.equal(calls.length,3);assert.equal(keepaCalls.length,1);
  $('f_price').input('1700');assert.match($('calcEmpty').textContent,/未計算/);
@@ -58,7 +59,10 @@ test('quick flow with mocked Amazon reads, no writes and one canonical draft',as
  card.querySelector('[data-part="quantity"]').value='4';card.syncOptions();
  
  $('productType').value='variation';vm.runInContext('showVariation()',context);const group=$('variationGroup').value;assert.match(group,/^[a-f0-9-]{36}$/);vm.runInContext('showVariation()',context);assert.equal($('variationGroup').value,group);assert.equal($('variationInfo').hidden,false);assert.equal($('addComponent').hidden,true);assert.equal(vm.runInContext('record().research_details.parts[0].quantity',context),'4');$('productType').value='set';vm.runInContext('showVariation()',context);assert.equal($('addComponent').hidden,false);
- vm.runInContext('edit()',context);assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1');$('f_asin').input('B012345679');$('quickUnit').input('3');await $('quickCalculate').onclick();
+ vm.runInContext('edit()',context);$('f_store').value='Akaaka';$('f_asin').input('B012345678');$('quickType').value='set';$('quickType').listeners.change[0]();$('quickUnit').input('3');$('quickAddPart').onclick();$('quickExtraParts').children[0].unit.input('2');await $('quickCalculate').onclick();
+ const beforeClear=calls.length;context.confirm=()=>false;$('quickNew').onclick();assert.equal($('f_asin').value,'B012345678');assert.equal($('calcBody').hidden,false);
+ context.confirm=()=>true;$('quickNew').onclick();assert.equal(calls.length,beforeClear);assert.equal($('f_store').value,'Akaaka');assert.equal($('f_asin').value,'');assert.equal($('f_price').value,'');assert.equal($('f_title').value,'');assert.equal($('quickUnit').value,'');assert.equal($('quickQuantity').value,'1');assert.equal($('quickMultiplier').value,'30');assert.equal($('quickType').value,'single');assert.equal($('quickExtraParts').children.length,0);assert.equal($('components').children.length,1);assert.equal($('calcBody').hidden,true);assert.equal($('quickTitle').hidden,true);assert.equal(vm.runInContext('record().research_details.fee_quote',context),null);assert.equal(vm.runInContext('record().research_details.keepa_market',context),null);assert.equal(vm.runInContext('record().research_details.competitor_image',context),null);
+ assert.equal(vm.runInContext('record().research_details.parts[0].option',context),'1');$('f_asin').input('B012345679');$('quickUnit').input('3');await $('quickCalculate').onclick();
  assert.match($('message').textContent,/販売予定価格を入力/);assert.match($('calcEmpty').textContent,/未計算/);
  $('f_price').input('1600');await $('quickCalculate').onclick();assert.match($('profitTarget').textContent,/35%達成/);
  $('f_asin').input('B012345680');assert.equal($('f_price').value,'');assert.equal(vm.runInContext('record().research_details.competitor_image',context),null);assert.match($('calcEmpty').textContent,/未計算/);
