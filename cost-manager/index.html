@@ -13,11 +13,11 @@
 <div class="scroll" id="results" hidden><table><thead><tr><th>店舗 / SKU</th><th>最終出荷日</th><th>販売数</th><th>販売1単位の平均原価</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 </section>
 <section id="docs" class="panel" hidden>
-<h2>書類取り込み・確認</h2><p class="muted">原本を変更しません。不一致がある配送は原価への反映を保留します。</p><div id="local-intake" hidden><label class="file">商品マスター（CSV / Excel）<input id="master" type="file" accept=".csv,.xlsx,.xls"></label><label class="file">発注明細・配送依頼書・輸入許可書・請求書<input id="originals" type="file" multiple accept=".xls,.xlsx,.pdf"></label><div class="filters"><button id="import-originals" class="primary">取り込んで原価計算</button><button id="save-packet" hidden>計算データを保存</button></div></div><p id="local-unavailable" class="muted" hidden>この画面は確認データの閲覧用です。Excel・PDFの直接取り込みはローカル版で行います。</p>
-<label class="file">計算データ（JSON）の取り込み<input id="file" type="file" accept=".json,application/json"></label>
-<div class="filters"><button id="demo">ダミーデータで試す</button><button id="clear">データを消去</button></div>
+<h2>書類取り込み・確認</h2><div id="original-intake"><label class="file">商品マスター（最初のみ・更新時）<input id="original-master" type="file" accept=".xls,.xlsx,.csv"></label><label class="file">ラクマート発注明細・配送依頼書・輸入許可書・請求書<input id="original-files" type="file" multiple accept=".xls,.xlsx,.pdf"></label><div class="filters"><button id="original-import" class="primary">原本を取り込んで計算</button><button id="original-recalc">保存済み原本から再計算</button><button id="original-retry">税理士への未連携分を再送</button></div><p id="original-status" class="muted" role="status">新しい書類を取り込むと、保存済みの書類と照合します。</p><div id="original-errors" class="warn"></div></div><p class="muted">原本を変更しません。不一致がある配送は原価への反映を保留します。</p><div id="local-intake" hidden><label class="file">商品マスター（CSV / Excel）<input id="master" type="file" accept=".csv,.xlsx,.xls"></label><label class="file">発注明細・配送依頼書・輸入許可書・請求書<input id="originals" type="file" multiple accept=".xls,.xlsx,.pdf"></label><div class="filters"><button id="import-originals" class="primary">取り込んで原価計算</button><button id="save-packet" hidden>計算データを保存</button></div></div><p id="local-unavailable" class="muted" style="display:none!important" hidden>この画面は確認データの閲覧用です。Excel・PDFの直接取り込みはローカル版で行います。</p>
+<label class="file" hidden>計算データ（JSON）の取り込み<input id="file" type="file" accept=".json,application/json"></label>
+<div class="filters"><button id="demo" hidden>ダミーデータで試す</button><button id="clear">データを消去</button></div>
 <div id="source" class="muted" aria-live="polite"></div><div id="candidates"></div>
 <div class="scroll"><table><thead><tr><th>店舗 / 追跡番号</th><th>状態</th><th>確認内容</th></tr></thead><tbody id="docrows"></tbody></table></div>
 </section>
 <dialog id="detail"><div class="detailhead"><h2>原価内訳</h2><button id="close">閉じる</button></div><div id="detailbody"></div></dialog>
-</div></main><script type="module" src="./live.mjs"></script></body></html>
+</div></main><script type="module" src="./live.mjs?v=20261230-originals1"></script></body></html>
