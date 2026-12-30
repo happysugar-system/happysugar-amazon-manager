@@ -774,6 +774,67 @@ function makeProductFeedbackLink(j) {
   return a;
 }
 
+// Publication copy is separate from price, specification and Amazon registration approvals.
+async function addVariationPublicationCopy(parent,j,sourcePromise,editable) {
+  const group=j.checkpoint?.node_variation;
+  const members=variationMembers(group);
+  if(members.length<2)return;
+  const panel=node('details','','review-price-details');
+  panel.append(node('summary','バリエーション別の商品説明文'));
+  parent.append(panel);
+  let built=false;
+  panel.addEventListener('toggle',async()=>{
+    if(!panel.open||built)return;
+    built=true;
+    const source=await sourcePromise;
+    if(!panel.isConnected)return;
+    panel.append(node('p','各SKUに合うタイトル・箇条書き・商品説明を確認してください。保存だけではAmazonへの登録は実行されません。','muted'));
+    const fields=['商品タイトル','5行ボレット','商品説明','検索キーワード'];
+    const max=[200,5000,2000,500];
+    for(const {item,label} of members){
+      const form=node('form','','variation-child');
+      form.append(node('h3',label+' ／ '+item.ourSku));
+      const saved=j.checkpoint?.node_child_publication_copy?.[item.ourSku];
+      const match=saved?.jan===item.jan&&saved?.sku===item.sku&&saved?.group===group.key&&saved?.account===j.account_code&&
+        String(saved.label??'').normalize('NFKC').trim()===String(label).normalize('NFKC').trim();
+      const attrs=item.body?.attributes;
+      const actual=attrs?.product_description?.[0]?.value?{
+        '商品タイトル':attrs.item_name?.[0]?.value||'','5行ボレット':(attrs.bullet_point||[]).map(x=>x.value).join('\n\n'),
+        '商品説明':attrs.product_description[0].value,'検索キーワード':attrs.generic_keyword?.[0]?.value||''
+      }:null;
+      const values=match?saved.fields:actual||source?.fields||{};
+      form.append(node('p',match?'保存済みの個別文章':actual?'Amazon事前検証時の文章':item.ourSku===j.our_sku?'代表商品の元データ':'代表商品の参考文章（この子SKU専用の文章ではありません）','muted'));
+      const inputs=new Map();
+      fields.forEach((name,i)=>{
+        const field=node('label',name),input=node('textarea');
+        input.rows=i===0?2:i===1?6:i===2?5:2;input.maxLength=max[i];input.required=i<3;input.readOnly=!editable;
+        input.value=String(values[name]??'');field.append(input);form.append(field);inputs.set(name,input);
+      });
+      if(editable){
+        const button=node('button','このSKUの文章を保存');button.type='submit';
+        const result=node('p','','error');result.setAttribute('role','status');form.append(button,result);
+        form.addEventListener('input',()=>{form.dataset.dirty='true';});
+        form.onsubmit=async e=>{
+          e.preventDefault();
+          if(button.disabled)return;
+          if([...parent.querySelectorAll('form[data-dirty]')].some(f=>f!==form)){result.textContent='先に他の編集中の項目を保存してください。';return;}
+          if(!confirm(item.ourSku+' の文章を保存しますか？実物の仕様・サイズ・柄と一致していることを確認してください。'))return;
+          button.disabled=true;
+          try{
+            const {error}=await operationRpc('save_oem_variation_publication_copy',{target_job:j.id,expected_updated_at:j.updated_at,child_sku:item.ourSku,child_jan:item.jan,child_amazon_sku:item.sku,child_label:label,fields:Object.fromEntries([...inputs].map(([k,v])=>[k,v.value.trim()]))});
+            if(error){result.textContent=error.message;return;}
+            delete form.dataset.dirty;result.textContent='保存しました。修正内容の再チェックを行ってください。';
+            await load();
+          }catch{result.textContent='保存結果を確認できません。画面を更新してください。';}
+          finally{button.disabled=false;}
+        };
+      }
+      panel.append(form);
+    }
+    if(!editable)panel.append(node('p','登録処理中・承認済み等の商品は安全のため、この画面では文章を変更できません。','muted'));
+  });
+}
+
 function openDetail(j, target) {
   if (!$('detail').open) detailScroll=window.scrollY;
   const rememberedPosition=detailPositions.get(j.id);
@@ -816,6 +877,7 @@ function openDetail(j, target) {
   const editableReview=attention && j.stage==='validation' && !j.asin &&
     ['draft','needs_review'].includes(j.status) && !j.checkpoint?.listing_attempted && !j.checkpoint?.node_preflight_resume &&
     (!isCheckQueued(j) || (j.checkpoint?.node_manual_review===true && j.checkpoint?.node_progress?.phase==='finished')) && (isAdmin || j.assigned_to===activeUserId);
+  if(!j._catalogOnly && j.checkpoint?.node_variation) void addVariationPublicationCopy(f,j,competitorSourcePromise,editableReview && j.status==='draft' && !j.checkpoint.registration_proposal && !j.fnsku && !j.submission_id && !j.aplus_key && !j.aplus_status);
   if (attention && !j._catalogOnly && !(editableReview && variationSpecReview(j))) {
     if (review?.kind==='safety' && j.stage==='validation' && !j.asin && !j.checkpoint?.listing_attempted && (isAdmin || j.assigned_to===activeUserId)) {
       const details=node('details','','review-price-details');
