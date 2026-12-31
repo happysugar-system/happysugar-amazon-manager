@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {mergeHistory,currentCost,mapDrafts,attachProductNames} from './history.mjs';
+const now=Date.parse('2026-12-31T12:00:00Z');
+const base={account_code:'AKAAKA',sku:'A',asin:'B',landed_cost:100,imported_at:'2026-12-30T00:00:00Z'};
+const old={...base,landed_cost:200},approved={...base,account_code:'Akaaka',landed_cost:300};
+let r=mergeHistory([base],[old])[0];assert.equal(r.diff,true);assert.equal(currentCost(r,now).row.landed_cost,100);assert.equal(currentCost(r,now).verified,false);
+assert.equal(currentCost({...r,direct:{...base,imported_at:'2026-12-25T00:00:00Z'}},now).row.landed_cost,200);
+assert.equal(currentCost({...r,direct:{...base,imported_at:'2026-12-25T00:00:00Z'},reference:null},now).row,null);
+r=mergeHistory([base],[old],[approved])[0];assert.equal(currentCost(r,now).row.landed_cost,300);assert.equal(currentCost(r,now).verified,true);
+assert.equal(mergeHistory([],[],[approved]).length,1);
+const l={account_code:'Akaaka',our_sku:'OURS',amazon_sku:'A',asin:'B',active:true,title:'商品1'};
+const d={account:'Akaaka',sku:'OURS',saleCost:500};
+assert.equal(mapDrafts([l],[d]).size,1);assert.equal(mapDrafts([l,{...l,asin:'C'}],[d]).size,0);assert.equal(mapDrafts([{...l,active:false}],[d]).size,0);assert.equal(mapDrafts([l],[{...d,account:'HAPPYSUGAR'}]).size,0);
+assert.equal(attachProductNames([r],[l])[0].title,'商品1');assert.equal(currentCost(attachProductNames([r],[l])[0],now).row.landed_cost,300);
+console.log('14 assertions passed');

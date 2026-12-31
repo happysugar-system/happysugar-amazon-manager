@@ -2,7 +2,7 @@ import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2
 import {receive,currentPacket,currentResults} from './ui.mjs?v=20261231-history1';
 import {demo} from './demo.mjs';
 import {installOriginals} from './originals-ui.mjs';
-import {installHistory} from './history.mjs?v=20261231-history2';
+import {installHistory} from './history.mjs?v=20261231-current1';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
 let user=null, busy=false;
@@ -36,7 +36,7 @@ $('db-save').onclick=async()=>{
   const packet=currentPacket(),digest=await hash(packet),isTest=packet===demo||packet.shipments?.every(s=>String(s.tracking).startsWith('TEST-'));
   const {data:existing,error:readError}=await db.from('hs_cost_import_batches').select('id').eq('digest',digest).maybeSingle();if(readError)throw readError;
   if(!existing){const {error}=await db.from('hs_cost_import_batches').insert({digest,packet,results:currentResults(),label:isTest?'操作テスト':(packet.asOf||'原価計算')+' 原価データ',is_test:!!isTest});if(error&&error.code!=='23505')throw error}
-  await list();status('保存済み（重複なし）。売上反映前の確認用です。');
+  await list();history.refresh();status('保存済み（重複なし）。売上反映前の確認用です。');
  }catch(e){status('保存できませんでした：'+e.message)}finally{busy=false;sync()}
 };
 $('db-load').onclick=async()=>{
