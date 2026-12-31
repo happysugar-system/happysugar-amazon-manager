@@ -1,7 +1,7 @@
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import {receive,currentPacket,currentResults} from './ui.mjs?v=20261231-history1';
 import {demo} from './demo.mjs';
-import {installOriginals} from './originals-ui.mjs?v=20261231-pdfpair1';
+import {installOriginals} from './originals-ui.mjs?v=20261231-dedup1';
 import {installHistory} from './history.mjs?v=20261231-current1';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
