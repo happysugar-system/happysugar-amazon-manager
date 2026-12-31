@@ -1,12 +1,14 @@
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
-import {receive,currentPacket,currentResults} from './ui.mjs';
+import {receive,currentPacket,currentResults} from './ui.mjs?v=20261231-history1';
 import {demo} from './demo.mjs';
 import {installOriginals} from './originals-ui.mjs';
+import {installHistory} from './history.mjs';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
 let user=null, busy=false;
 const status=s=>$('db-status').textContent=s;
-const safe=()=>{user=null;$('auth').hidden=false;$('app').hidden=true};
+let history;
+const safe=()=>{history?.clear();user=null;$('auth').hidden=false;$('app').hidden=true};
 async function authorize(){
  const {data:{session},error}=await db.auth.getSession();
  if(error||!session){safe();$('auth-status').textContent='業務アプリでログインしてください。';return false}
@@ -44,6 +46,7 @@ $('db-load').onclick=async()=>{
  catch(e){status('読み込みできませんでした：'+e.message)}finally{busy=false;sync();$('db-load').disabled=!$('saved').value}
 };
 db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')safe()});
-authorize().then(async ok=>{if(ok){await list();sync()}}).catch(e=>{safe();$('auth-status').textContent='ログイン確認に失敗しました。'});
+history=installHistory({db,authorize});
+authorize().then(async ok=>{if(ok){await list();sync();history.refresh()}}).catch(e=>{safe();$('auth-status').textContent='ログイン確認に失敗しました。'});
 
 installOriginals({db,receive,authorize});

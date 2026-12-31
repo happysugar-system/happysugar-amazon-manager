@@ -4,8 +4,8 @@ const $=id=>document.getElementById(id);
 const yen=v=>new Intl.NumberFormat('ja-JP',{style:'currency',currency:'JPY',minimumFractionDigits:2,maximumFractionDigits:2}).format(v);
 let data={results:[],details:[]},candidates=[],asOf=null,lastPacket=null;
 const elem=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-function tab(name){$('list').hidden=name!=='list';$('docs').hidden=name!=='docs';$('tab-list').setAttribute('aria-selected',String(name==='list'));$('tab-docs').setAttribute('aria-selected',String(name==='docs'))}
-$('tab-list').onclick=()=>tab('list');$('tab-docs').onclick=()=>tab('docs');$('to-docs').onclick=()=>tab('docs');
+function tab(name){for(const k of ['history','list','docs']){if($(k))$(k).hidden=k!==name;if($('tab-'+k))$('tab-'+k).setAttribute('aria-selected',String(k===name))}}
+if($('tab-history'))$('tab-history').onclick=()=>tab('history');$('tab-list').onclick=()=>tab('list');$('tab-docs').onclick=()=>tab('docs');$('to-docs').onclick=()=>tab('docs');
 function showError(s){$('error').textContent=s||'';$('error').hidden=!s}
 export function clear(){lastPacket=null;$('save-packet').hidden=true;data={results:[],details:[]};candidates=[];asOf=null;$('source').textContent='';$('file').value='';showError();render()}
 export function receive(packet,label){showError();try{if(Array.isArray(packet.sourceCandidates)&&!Array.isArray(packet.shipments)){data={results:[],details:[]};candidates=packet.sourceCandidates;asOf=null;$('source').textContent=label+'：'+candidates.length+'原本';render();tab('docs');return}candidates=Array.isArray(packet.sourceCandidates)?packet.sourceCandidates:[];data=calculate(packet);lastPacket=packet;asOf=packet.asOf||data.results.map(r=>r.date).sort().at(-1)||null;$('source').textContent=label+'：'+data.details.length+'配送件';render();tab('list')}catch(e){clear();showError(e.message);tab('docs')}}
