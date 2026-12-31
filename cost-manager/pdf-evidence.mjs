@@ -11,10 +11,11 @@ export function layout(items){
   return{text:acc.text+sep+i.text,end:Math.max(acc.end??0,i.x+i.w)};
  },{text:'',end:null}).text).join('\n');
 }
-export async function pdfText(bytes,pdfjs,opts={}){
+export async function pdfPages(bytes,pdfjs,opts={}){
  const task=pdfjs.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,disableFontFace:true,...opts});
- let doc=await task.promise;try{if(doc.numPages>60)throw Error('PDFが60ページを超えています');let pages=[];for(let i=1;i<=doc.numPages;i++)pages.push(layout((await (await doc.getPage(i)).getTextContent()).items));return pages.join('\n')}finally{await doc.destroy()}
+ let doc=await task.promise;try{if(doc.numPages>60)throw Error('PDFが60ページを超えています');let pages=[];for(let i=1;i<=doc.numPages;i++)pages.push(layout((await (await doc.getPage(i)).getTextContent()).items));return pages}finally{await doc.destroy()}
 }
+export async function pdfText(bytes,pdfjs,opts={}){return (await pdfPages(bytes,pdfjs,opts)).join('\n')}
 const money='[\\\\¥]\\s*([\\d,]+)';
 function one(t,p,label){let values=[...t.matchAll(new RegExp(p,'gm'))].map(m=>m[1].replaceAll(',',''));if(new Set(values).size!==1)throw Error(label+'が不明・複数');const n=Number(values[0]);if(!Number.isSafeInteger(n)||n<0)throw Error(label+'が不正');return n}
 function unique(t,p,label){const a=[...new Set([...t.matchAll(p)].map(m=>m[1]))];if(a.length!==1)throw Error(label+'が不明・複数');return a[0]}
@@ -57,5 +58,21 @@ export function parseInvoice(t){
  if(!invoiceDate){const m=t.match(/(?:請\s*求\s*日|発\s*行\s*日)\s*[:：]?\s*(\d{4}[年\/-]\s*\d{1,2}[月\/-]\s*\d{1,2}日?)/);if(m)invoiceDate=ymd(m[1])}
  return {kind:'invoice',carrier,invoiceNo,invoiceDate,keys,total,taxAlready,agency,freight,domesticVat};
 }
-export async function classifyPdf(bytes,pdfjs,opts={}){const t=await pdfText(bytes,pdfjs,opts);if(!t.trim())throw Error('画像PDF・文字抽出不可：原本確認');let results=[];let reasons=[];for(const f of [parsePermit,parseInvoice])try{results.push(f(t))}catch(e){reasons.push(e.message)}if(results.length!==1)throw Error(reasons.join(' / ')||'PDF分類不明');return results[0]}
-
+// A physical PDF may contain both document types. Keep its original checksum
+// and page boundaries; only accept a single independently parsed pair.
+export function classifyPdfPages(pages){
+ const t=pages.join('\n');if(!t.trim())throw Error('画像PDF・文字抽出不可：原本確認');
+ const attempt=(f,x)=>{try{return f(x)}catch{return null}};
+ const permit=attempt(parsePermit,t),invoice=attempt(parseInvoice,t);
+ const permits=pages.map(x=>attempt(parsePermit,x)).filter(Boolean),invoices=pages.map(x=>attempt(parseInvoice,x)).filter(Boolean);
+ const hasPermit=pages.some(x=>/輸入許可日|納税額合計/.test(x)),hasInvoice=pages.some(x=>/合計請求額|合計金額\s*:|立替納税手数料/.test(x));
+ if(permit&&invoice||hasPermit&&hasInvoice){
+  if(!permit||!invoice||permits.length!==1||invoices.length!==1||!permits[0].keys.some(k=>invoices[0].keys.includes(k)))throw Error('複合PDFの許可書・請求書を一意に照合できません');
+  if(permit&&permit.declaration!==permits[0].declaration||invoice&&invoice.invoiceNo!==invoices[0].invoiceNo)throw Error('複合PDFの書類番号が一致しません');
+  return {kind:'combined',permit:permits[0],invoice:invoices[0]};
+ }
+ if(permit&&!invoice)return permit;
+ if(invoice&&!permit)return invoice;
+ throw Error('PDF分類不明：輸入許可書・請求書の原本確認');
+}
+export async function classifyPdf(bytes,pdfjs,opts={}){return classifyPdfPages(await pdfPages(bytes,pdfjs,opts))}
