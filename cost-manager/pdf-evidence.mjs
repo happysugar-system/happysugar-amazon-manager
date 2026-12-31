@@ -19,12 +19,21 @@ const money='[\\\\¥]\\s*([\\d,]+)';
 function one(t,p,label){let values=[...t.matchAll(new RegExp(p,'gm'))].map(m=>m[1].replaceAll(',',''));if(new Set(values).size!==1)throw Error(label+'が不明・複数');const n=Number(values[0]);if(!Number.isSafeInteger(n)||n<0)throw Error(label+'が不正');return n}
 function unique(t,p,label){const a=[...new Set([...t.matchAll(p)].map(m=>m[1]))];if(a.length!==1)throw Error(label+'が不明・複数');return a[0]}
 function ymd(s){const m=s.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);if(!m)throw Error('日付未確認');const d=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');if(new Date(d+'T00:00:00Z').toISOString().slice(0,10)!==d)throw Error('日付不正');return d}
-export function refs(t){return [...new Set([...t.matchAll(/(?:HDRAKU\d+|RW\d{9,}|JBX1TW\d+)(?!\d)/g)].map(x=>x[0]).concat([...t.matchAll(/(?<!\d)\d{3}-\d{8}(?!\d)/g)].map(x=>x[0].replace('-','')),[...t.matchAll(/^\s*\d{1,2}\/\d{1,2}\s+(\d{11})\s+[A-Z]{5}\s+[A-Z]{5}/gm)].map(x=>x[1])))].sort()}
+// Only normalize carrier prefixes inside an explicitly labelled B/L field.
+// A 12-digit number elsewhere is not a B/L.
+function billRefs(t){
+ return [...String(t).normalize('NFKC').matchAll(/B\/L番号(?:\(1\))?\s*:?\s*((?:MNJ1|CGB1)?(?:\d{12}|HDRAKU\d+)|JBX1(?:TW[A-Z]?\d+|\d+))(?=\s|$)/g)].map(m=>m[1].replace(/^(?:MNJ1|CGB1)(?=\d{12}$|HDRAKU\d+$)/,''));
+}
+export function refs(t){return [...new Set([...t.matchAll(/(?:HDRAKU\d+|RW\d{9,}|JBX1TW\d+)(?!\d)/g)].map(x=>x[0]).concat([...t.matchAll(/(?<!\d)\d{3}-\d{8}(?!\d)/g)].map(x=>x[0].replace('-','')),[...t.matchAll(/^\s*\d{1,2}\/\d{1,2}\s+(\d{11})\s+[A-Z]{5}\s+[A-Z]{5}/gm)].map(x=>x[1]),billRefs(t)))].sort()}
 export function parsePermit(t){
  t=String(t).normalize('NFKC');
  const declaration=unique(t,/申告番号[^\n]*\n[^\n]*?(\d{3}\s+\d{4}\s+\d{4})(?:\s|$)/g,'申告番号').replace(/\s/g,'');
  const date=ymd(unique(t,/輸入許可日\s*(\d{4}\/\d{1,2}\/\d{1,2})/g,'輸入許可日'));
- const duty=one(t,'^\\s*D\\s+関税\\s+'+money,'関税'),vat=one(t,'^\\s*F\\s+消費税\\s+'+money,'輸入消費税'),localVat=one(t,'^\\s*A\\s+地方消費税\\s+'+money,'地方消費税'),totalTax=one(t,'納税額合計\\s+'+money,'納税額合計');
+ const duty=one(t,'^\\s*D\\s+関税\\s+'+money,'関税'),totalTax=one(t,'納税額合計\\s+'+money,'納税額合計');
+ // Customs omits F/A rows on a fully tax-exempt declaration. Only infer zero
+ // if the declared duty and total are explicitly zero and the row is absent.
+ const tax=(code,label,name)=>duty===0&&totalTax===0&&!new RegExp('^\\s*'+code+'\\s+'+label,'m').test(t)?0:one(t,'^\\s*'+code+'\\s+'+label+'\\s+'+money,name);
+ const vat=tax('F','消費税','輸入消費税'),localVat=tax('A','地方消費税','地方消費税');
  if(duty+vat+localVat!==totalTax)throw Error('許可書の税額合計不一致');
  const keys=refs(t);if(!keys.length)throw Error('配送キー未確認');
  return {kind:'permit',declaration,date,keys,duty,vat,localVat,totalTax};
@@ -49,3 +58,4 @@ export function parseInvoice(t){
  return {kind:'invoice',carrier,invoiceNo,invoiceDate,keys,total,taxAlready,agency,freight,domesticVat};
 }
 export async function classifyPdf(bytes,pdfjs,opts={}){const t=await pdfText(bytes,pdfjs,opts);if(!t.trim())throw Error('画像PDF・文字抽出不可：原本確認');let results=[];let reasons=[];for(const f of [parsePermit,parseInvoice])try{results.push(f(t))}catch(e){reasons.push(e.message)}if(results.length!==1)throw Error(reasons.join(' / ')||'PDF分類不明');return results[0]}
+
