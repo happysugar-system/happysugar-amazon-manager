@@ -31,6 +31,12 @@ export function mapDrafts(listings,results){
   const k=nameKey(l.account_code,l.our_sku);if(!listing.has(k))listing.set(k,[]);listing.get(k).push(l)}
  for(const r of results||[]){const ls=listing.get(nameKey(r.account,r.sku));if(ls?.length!==1)continue;const l=ls[0],k=key({account_code:norm(l.account_code),sku:l.amazon_sku,asin:l.asin});if(!out.has(k))out.set(k,[]);out.get(k).push(r)}return out
 }
+export function validateProductApproval(product,reference){
+ if(!product||!reference||product.account_code!==reference.account_code||product.sku!==reference.sku||product.asin!==reference.asin||product.source_date!==reference.source_date||!Array.isArray(product.details)||!product.details.length)throw Error('採用値と商品別確定履歴が一致しません');
+ const rows=product.details, sales=rows.reduce((a,x)=>a+Number(x.sales),0),total=rows.reduce((a,x)=>a+Number(x.totalCents),0);
+ if(rows.some(x=>norm(x.account)!==product.account_code||x.sku!==product.our_sku||x.date<product.coverage_start||x.date>product.coverage_end||!Number.isSafeInteger(x.sales)||x.sales<=0||!Number.isSafeInteger(x.totalCents)||x.totalCents<=0)||!Number.isSafeInteger(sales)||!Number.isSafeInteger(total)||sales!==Number(product.sales)||Math.abs(total/100/sales-Number(reference.landed_cost))>0.000001||Math.abs(Number(product.landed_cost)-Number(reference.landed_cost))>0.000001)throw Error('計算内訳と採用値の照合待ち');
+ return rows;
+}
 const labels={goods:'商品代金',domestic:'中国国内送料',option:'オプション費',orderAgency:'購入代行手数料',international:'国際送料',duty:'関税',vat:'輸入消費税',localVat:'地方消費税',agency:'通関・立替手数料',other:'その他'};
 export function installHistory({db,authorize}){
  let rows=[],listings=[],drafts=new Map(),page=0,epoch=0,ready=false,nameError=false,draftError=false;const limit=100;
@@ -48,6 +54,14 @@ export function installHistory({db,authorize}){
   b.append(el('h3','過去の参照値'));detailRow(b,'引継ぎ原価',price(r.direct?.landed_cost)+(r.direct?.source_date?' / '+r.direct.source_date:''));detailRow(b,'旧売上アプリ原価',price(r.reference?.landed_cost)+(r.reference?.source_date?' / '+r.reference.source_date:''));
   const evidence=el('div');b.append(evidence);if(!d.open)d.showModal();
   if(c.verified){evidence.append(el('p','承認済み原価の内訳を読み込み中…'));try{
+    const {data:p,error:pe}=await db.from('hs_cost_product_approval_current').select('account_code,sku,asin,our_sku,coverage_start,coverage_end,source_date,landed_cost,sales,details,evidence,approved_at').eq('account_code',r.account).eq('sku',r.sku).eq('asin',r.asin).maybeSingle();if(pe)throw Error('商品別の確定履歴を取得できません');
+    if(p){const rs=validateProductApproval(p,{...c.row,account_code:r.account});
+     if(token!==epoch||!d.open||!b.contains(evidence))return;
+     evidence.replaceChildren(el('h3','原本照合済み・確定原価の内訳'),el('p',p.coverage_start+' ～ '+p.coverage_end+'（販売数量 '+p.sales+'）','muted'));rs.forEach(x=>shipment(evidence,x));
+     const pending=p.evidence?.pending_deliveries||[];if(pending.length)evidence.append(el('p','発行待ち '+pending.length+'配送は今回の原価に含めていません。','warn'));
+     const sources=p.evidence?.originals||[];if(sources.length){const files=el('details');files.append(el('summary','照合原本 '+sources.length+'ファイル'));for(const f of sources){if(!/^[A-Za-z0-9_-]+$/.test(String(f.drive_id)))continue;const line=el('p'),link=el('a',f.name||f.drive_id);link.href='https://drive.google.com/open?id='+encodeURIComponent(f.drive_id);link.target='_blank';link.rel='noopener noreferrer';line.append(link);files.append(line)}evidence.append(files)}
+     return;
+    }
     const {data:s,error:e}=await db.from('hs_cost_approved_snapshot').select('account_code,batch_id,coverage_start,coverage_end').eq('account_code',label[r.account]||r.account).maybeSingle();if(e||!s)throw Error('承認履歴なし');
     const {data:v,error:f}=await db.from('hs_cost_import_batches').select('results,is_test').eq('id',s.batch_id).single();if(f||v.is_test)throw Error('承認済み明細なし');
     if(token!==epoch||!d.open||!b.contains(evidence))return;const start=new Date(s.coverage_end+'T00:00:00Z');start.setUTCDate(start.getUTCDate()-89);const rs=(mapDrafts(listings,v.results).get(getKey(r))||[]).filter(x=>x.date>=start.toISOString().slice(0,10)&&x.date<=s.coverage_end);
@@ -72,3 +86,4 @@ export function installHistory({db,authorize}){
  function clear(){epoch++;rows=[];listings=[];drafts=new Map();ready=false;page=0;if($('history-detail').open)$('history-detail').close();$('history-detailbody').replaceChildren();$('history-rows').replaceChildren();$('history-summary').textContent='';$('history-page').textContent='';$('history-refresh').disabled=false}
  for(const id of ['history-account','history-diff','history-search'])$(id).addEventListener(id==='history-search'?'input':'change',()=>{page=0;render()});$('history-refresh').onclick=refresh;$('history-prev').onclick=()=>{page--;render()};$('history-next').onclick=()=>{page++;render()};$('history-close').onclick=()=>$('history-detail').close();return {refresh,clear}
 }
+
