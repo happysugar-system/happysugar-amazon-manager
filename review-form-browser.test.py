@@ -94,10 +94,10 @@ test="""
   check(host.querySelector('summary').textContent.includes('ほか3項目'),'all omitted items accessible');
   check(host.querySelector('button').textContent==='不足項目を再チェック','recheck not false repair');
   host.replaceChildren();
-  const theme={kind:'variation',code:'variation_theme_review',issues:[{field:'バリエーションテーマ',reason:'Amazonのバリエーション名を確認してください。'}]};
+  const theme={kind:'variation',code:'variation_theme_review',issues:[{field:'バリエーションテーマ',reason:'Amazonの許可テーマを確認してください。'}]};
   await addConfirmation(host,{...job,checkpoint:{node_variation_review:true,node_review_detail:theme}},{});
-  check(host.querySelector('button').textContent==='元データ修正後に再チェック','theme requires source correction');
-  check(host.innerText.includes('商品マスター'),'theme source guidance');
+  check(host.querySelector('button').textContent==='バリエーションを再チェック','theme allows recheck without master rename');
+  check(host.innerText.includes('商品マスターの名前は変更不要です'),'theme name preservation guidance');
   check(host.querySelectorAll('input,select').length===0,'no invented controls');
   host.remove();
  }
