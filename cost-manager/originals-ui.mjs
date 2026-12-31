@@ -1,6 +1,6 @@
 import {parseExcel,parseMaster} from './excel-evidence.mjs';
-import {classifyPdf} from './pdf-evidence.mjs';
-import {buildPacket} from './normalize.mjs';
+import {classifyPdf} from './pdf-evidence.mjs?v=20261231-bltax1';
+import {buildPacket} from './normalize.mjs?v=20261231-bltax1';
 const $=id=>document.getElementById(id),CDN='https://cdn.jsdelivr.net/npm/pdfjs-dist@5.6.205/',XLS='https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 let pdfPromise,xlsPromise,db,receive,authorize,working=false;const status=s=>$('original-status').textContent=s;
 const sha=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
