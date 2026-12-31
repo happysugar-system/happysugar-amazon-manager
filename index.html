@@ -2264,9 +2264,9 @@ function addReviewDiagnostics(parent,j,detail) {
 }
 function repairGuidance(job,review) {
   if (productTypeChange(review)) return '商品分類を自動で再確認します。';
-  if (review?.code==='variation_theme_review') return '商品マスターで各子商品のバリエーション名を確認・修正してください。';
+  if (review?.code==='variation_theme_review') return '商品マスターの名前は変更不要です。登録アプリでバリエーションの種類を再チェックしてください。';
   if (review?.kind==='product_type') return '競合商品と自社商品の分類を確認してください。';
-  if (review?.code==='variation_review_required' && (review.issues||[]).some(i=>['theme','variantAttribute','variation_theme','親SKU'].includes(i.field))) return '親子構成・バリエーションの違いを確認してください。';
+  if (review?.code==='variation_review_required' && (review.issues||[]).some(i=>['theme','variantAttribute','variation_theme','親SKU'].includes(i.field))) return '商品マスターの名前は変更不要です。登録アプリで親子構成・バリエーションの種類を確認します。';
   if (review?.kind==='safety') return '実物・同梱品に合う危険物規制を選択してください。';
   if (review?.kind==='source') return '最新の商品情報を再取得してください。';
   if (review?.kind==='identity') return '相違項目を確認し、商品マスターとAmazonでSKU・ASIN・JANの対応を訂正してください。';
@@ -2995,7 +2995,7 @@ async function addConfirmation(parent,j,prep,inline = false,sourcePromise) {
     if (review?.kind==='transient' && j.checkpoint?.node_preparation_next_at) {button.hidden=true;return;}
     if(review?.code==='variation_theme_review' || (review?.code==='variation_review_required'&&(review.issues||[]).some(i=>['theme','variantAttribute','variation_theme','親SKU'].includes(i.field)))) {
       specs.append(node('p',repairGuidance(j,review)));
-      button.textContent='元データ修正後に再チェック';
+      button.textContent='バリエーションを再チェック';
     }else if(review?.kind==='product_type'){
       specs.append(node('p','商品マスター・リサーチの競合商品を確認してください。'));
       button.textContent='商品分類を再チェック';

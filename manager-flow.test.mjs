@@ -429,3 +429,11 @@ test('offering date today button uses JST and only sets input after explicit cli
   vm.runInContext("addSpecificSpecGuidance(label,{type:'select'},{key:'ink__base__value',enum:['no_ink','pigment']})",cx);
   assert.match(label.children[0].text,/インクなし/);assert.match(label.children[1].text,/顔料/);
 });
+
+
+test('variation theme guidance never requests master name edits',()=>{
+  const html=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  assert.match(html,/商品マスターの名前は変更不要です/);
+  assert.match(html,/button\.textContent='バリエーションを再チェック'/);
+  assert.doesNotMatch(html,/商品マスターで各子商品のバリエーション名を確認・修正してください/);
+});
