@@ -4,3 +4,9 @@ test('six calendar months; delayed previous month never treated as final',()=>{a
 test('parent CHILD result exact period, missing refunds stay null',()=>{const r=normalize(raw,from,to);assert.equal(r.items[0].parentAsin,'B000000001');assert.equal(r.items[0].refunds,null);assert.equal(r.items[0].sales,2000)});
 test('reject missing dates, duplicate child, missing parent, wrong period',()=>{for(const edit of [x=>x.salesAndTrafficByDate.pop(),x=>x.salesAndTrafficByAsin.push(x.salesAndTrafficByAsin[0]),x=>delete x.salesAndTrafficByAsin[0].parentAsin,x=>x.reportSpecification.dataEndTime='2026-11-29']){const x=structuredClone(raw);edit(x);assert.throws(()=>normalize(x,from,to))}});
 test('ready never refetched; only one pending; failed claim never duplicated',()=>{const w=desiredMonths('2027-01-02'),j={data_from:w[0].from,status:'ready'};assert.equal(selectJob(w,[j],Date.now()).w.from,w[1].from);assert.equal(selectJob(w,[{...j,status:'creating',checked_at:new Date().toISOString()}],Date.now()),null);assert.equal(selectJob(w,[{...j,status:'pending',next_attempt_at:new Date(Date.now()+10000).toISOString()}],Date.now()),null)});
+test('different official parents for one child are retained only when date totals reconcile',()=>{
+ const x=structuredClone(raw);x.salesAndTrafficByAsin.push({...x.salesAndTrafficByAsin[0],parentAsin:'B000000003'});
+ x.salesAndTrafficByDate.forEach((d,i)=>d.salesByDate={orderedProductSales:{currencyCode:'JPY',amount:i?0:4000},unitsOrdered:i?0:4});
+ const r=normalize(x,from,to);assert.equal(r.multiParent,1);assert.equal(r.items.length,2);assert.equal(r.totals.sales,4000);assert.equal(r.reconciled,true);
+ x.salesAndTrafficByDate[0].salesByDate.unitsOrdered=2;assert.throws(()=>normalize(x,from,to),/REPORT_MULTI_PARENT_TOTAL_MISMATCH/);
+});
