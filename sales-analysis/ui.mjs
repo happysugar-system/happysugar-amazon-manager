@@ -17,7 +17,7 @@ export function mount({authorized,identity,catalog=()=>[],openExisting}){
   function valid(e,u){return e===epoch&&u===identity()&&dialog.open}
   const selected=()=>store.value==='all'?STORES:[store.value];
   function reset(){epoch++;user=null;meta=[];reports.clear();current=[];busy=false;result.replaceChildren();status.textContent='';period.replaceChildren();search.value='';filter.value='all';if(dialog.open)dialog.close()}
-  dialog.addEventListener('close',()=>{epoch++;busy=false;status.textContent='';current=[];result.replaceChildren()});
+  dialog.addEventListener('close',()=>{if(dialog.open)return;epoch++;busy=false;status.textContent='';current=[];result.replaceChildren()});
   $('[data-close]').onclick=()=>dialog.close();
   const key=(a,f,t)=>[a,f,t].join('|');
   async function load(a,w,e,u){
