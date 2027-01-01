@@ -1,0 +1,6 @@
+select cron.schedule('hs-sales-staff-monthly','1,31 * * * *',replace(trim(trailing ';' from trim(command)),'/hs-sales-business-review-sync','/hs-sales-staff-monthly') || $guard$ where exists (
+ select 1 from generate_series(date_trunc('month',now() at time zone 'Asia/Tokyo')-interval '6 months',date_trunc('month',now() at time zone 'Asia/Tokyo')-interval '1 month',interval '1 month') m
+ left join public.hs_sales_staff_monthly_cache c on c.account_code=stores.account and c.data_from=m::date
+ where (m+interval '1 month - 1 day')::date<=(now() at time zone 'Asia/Tokyo')::date-2
+ and (c.account_code is null or (c.status='pending' and coalesce(c.next_attempt_at,now())<=now()) or (c.status='error' and c.error_code='HTTP_429' and c.report_id is null and c.attempts<3 and c.next_attempt_at<=now()))
+ ) and not exists(select 1 from public.hs_sales_staff_monthly_cache k where k.account_code=stores.account and k.status in ('creating','reading'))$guard$) as jobid from cron.job where jobname='hs-sales-business-review-sync' and active and position('/hs-sales-business-review-sync' in command)>0 and trim(trailing ';' from trim(command)) like '%as stores(account)' and not exists(select 1 from cron.job where jobname='hs-sales-staff-monthly')
