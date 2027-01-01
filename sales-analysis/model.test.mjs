@@ -25,3 +25,9 @@ test('ABC, ranking and average price use staff rules and per-store rows',()=>{
  assert.equal(result.T,110000);assert.equal(result.l.find(r=>r.p==='B000000002').abc,'A');assert.equal(result.l.find(r=>r.p==='B000000001').price,1000);
  assert.ok(result.l.every(r=>r.score>=0&&r.score<=100));
 });
+test('daily actual order prices are grouped in JST and never invent missing or canceled sales',async()=>{
+ const {summarizeOrders}=await import('./model.mjs');
+ const a={asin:'B000000001',sku:'A',status:'SHIPPED',quantity:2,unitPrice:900,created:'2026-12-31T16:00:00Z'};
+ const d=summarizeOrders([a,{...a,unitPrice:1000,status:'PENDING',quantity:1},{...a,status:'CANCELLED'},{...a,unitPrice:null},{...a,sku:'OTHER'}],a.asin,a.sku);
+ assert.equal(d.days[0].date,'2027-01-01');assert.equal(d.days[0].sales,2800);assert.equal(d.days[0].units,3);assert.equal(d.excluded,2);assert.equal(d.pending,1);assert.deepEqual(d.prices,[[1000,1],[900,2]]);
+});

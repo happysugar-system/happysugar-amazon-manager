@@ -70,3 +70,16 @@ export function scoreReport(reports,key){
   const result=analyze(contiguousMonths(reports,key),key);
   return {...result,l:result.l.filter(x=>Number.isFinite(x.score)).sort((a,b)=>b.score-a.score||b.r-a.r)};
 }
+export function summarizeOrders(items,asin,sku){
+  const days=new Map(),prices=new Map();let excluded=0,pending=0;
+  const accepted=new Set(['PENDING','PENDING_AVAILABILITY','UNSHIPPED','PARTIALLY_SHIPPED','SHIPPED','INVOICE_UNCONFIRMED']);
+  for(const x of items||[]){
+    if(x?.asin!==asin||x?.sku!==sku)continue;
+    if(!accepted.has(x.status)||!Number.isInteger(x.quantity)||x.quantity<=0||!validNum(x.unitPrice)||!x.created||!Number.isFinite(Date.parse(x.created))){excluded++;continue}
+    if(x.status!=='SHIPPED')pending++;
+    const d=new Date(Date.parse(x.created)+9*3600000).toISOString().slice(0,10),v=days.get(d)||{date:d,units:0,sales:0,prices:new Map()};
+    v.units+=x.quantity;v.sales+=x.quantity*x.unitPrice;v.prices.set(x.unitPrice,(v.prices.get(x.unitPrice)||0)+x.quantity);days.set(d,v);
+    prices.set(x.unitPrice,(prices.get(x.unitPrice)||0)+x.quantity);
+  }
+  return {days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),prices:[...prices].sort((a,b)=>b[0]-a[0]),excluded,pending};
+}
