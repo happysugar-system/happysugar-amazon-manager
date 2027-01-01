@@ -17,7 +17,7 @@ Deno.serve(async req=>{
  try{if(await db('rpc/hs_sales_sync_authorized','POST',{p_token:token})!==true)return reply({error:'unauthorized'},401)}catch{return reply({error:'auth_unavailable'},503)}
  const body=await req.json().catch(()=>({})),account=body.account;
  if(!STORES.includes(account))return reply({error:'input'},400);
- let path='',claimed='',reportId:string|null=null;
+ let path='',claimed='',reportId:string|null=null,diagnostic:unknown=null;
  try{
   const wanted=desiredMonths(today());if(!wanted.length)return reply({status:'cached'});
   // Existing rolling sync has priority; do not add traffic while it is in progress or recently rate-limited.
@@ -46,14 +46,15 @@ Deno.serve(async req=>{
   if(r.reportType!=='GET_SALES_AND_TRAFFIC_REPORT'||String(r.reportId)!==reportId)throw Error('REPORT_IDENTITY');
   if(['IN_QUEUE','IN_PROGRESS'].includes(r.processingStatus)){await patch({status:'pending',next_attempt_at:later(15)},'&status=eq.reading');claimed='';return reply({status:'pending',...w})}
   if(r.processingStatus!=='DONE'||!r.reportDocumentId)throw Error('REPORT_NOT_DONE');
-  const d=await json(sp+'/reports/2021-06-30/documents/'+encodeURIComponent(r.reportDocumentId),{headers:h}),raw=await download(d.url,d.compressionAlgorithm==='GZIP'),payload=normalize(raw,w.from,w.to);
+  const d=await json(sp+'/reports/2021-06-30/documents/'+encodeURIComponent(r.reportDocumentId),{headers:h}),raw=await download(d.url,d.compressionAlgorithm==='GZIP');
+  let payload; try {payload=normalize(raw,w.from,w.to)} catch(e) {if(safe(e)==='REPORT_ASIN_AMBIGUOUS') {const rows=raw.salesAndTrafficByAsin,valid=(v:unknown)=>typeof v==='string'&&/^[A-Z0-9]{10}$/.test(v),groups=new Map<string,any[]>(); for(const x of rows){if(valid(x.childAsin)){const a=groups.get(x.childAsin)||[];a.push(x);groups.set(x.childAsin,a)}} const repeats=[...groups.values()].filter(a=>a.length>1); diagnostic={rows:rows.length,missingChild:rows.filter((x:any)=>!valid(x.childAsin)).length,missingParent:rows.filter((x:any)=>!valid(x.parentAsin)).length,missingChildValidParent:rows.filter((x:any)=>!valid(x.childAsin)&&valid(x.parentAsin)).length,duplicateGroups:repeats.length,duplicateSameParent:repeats.filter(a=>new Set(a.map(x=>x.parentAsin)).size===1).length,duplicateIdentical:repeats.filter(a=>new Set(a.map(x=>JSON.stringify(x))).size===1).length,examples:repeats.slice(0,5).map(a=>a.map(x=>({parent:x.parentAsin,child:x.childAsin,sales:x.salesByAsin?.orderedProductSales?.amount,units:x.salesByAsin?.unitsOrdered,sessions:x.trafficByAsin?.sessions}))),invalidExamples:rows.filter((x:any)=>!valid(x.childAsin)||!valid(x.parentAsin)).slice(0,5).map((x:any)=>({parent:x.parentAsin,child:x.childAsin,sales:x.salesByAsin?.orderedProductSales?.amount,units:x.salesByAsin?.unitsOrdered,sessions:x.trafficByAsin?.sessions}))};}throw e}
   const saved=await patch({status:'ready',payload,success_at:now(),error_code:null,next_attempt_at:null},'&status=eq.reading');if(saved.length!==1)throw Error('SAVE_NOT_VERIFIED');claimed='';
   return reply({status:'ready',...w,items:payload.items.length});
  }catch(e){
   const code=safe(e);
   if(claimed&&path)try{
     const retry=claimed==='reading'&&reportId&&['HTTP_429','HTTP_500','HTTP_502','HTTP_503','HTTP_504'].includes(code);
-    await db(path+'&status=eq.'+claimed,'PATCH',{status:retry?'pending':'error',report_id:reportId,error_code:code,checked_at:now(),next_attempt_at:retry||claimed==='creating'&&code==='HTTP_429'?later(60):null})
+    await db(path+'&status=eq.'+claimed,'PATCH',{status:retry?'pending':'error',report_id:reportId,error_code:code,...(diagnostic?{payload:{diagnostic}}:{}),checked_at:now(),next_attempt_at:retry||claimed==='creating'&&code==='HTTP_429'?later(60):null})
   }catch{}
   return reply({status:'error',code},502);
  }
