@@ -16,16 +16,23 @@ export function normalize(data,from,to){
  const days=new Set();
  for(const d of data.salesAndTrafficByDate){if(typeof d.date!=='string'||d.date<from||d.date>to||days.has(d.date))throw Error('REPORT_DATE_MISMATCH');days.add(d.date)}
  if(days.size!==(dt(to)-dt(from))/DAY+1)throw Error('REPORT_INCOMPLETE_DATES');
- const items=[],seen=new Set();
+ const items=[],seen=new Set(),parents=new Map();
  for(const x of data.salesAndTrafficByAsin){
    const child=x.childAsin,parent=x.parentAsin,s=x.salesByAsin,t=x.trafficByAsin;
-   if(!asin(child)||!asin(parent)||seen.has(child))throw Error('REPORT_ASIN_AMBIGUOUS');
-   seen.add(child);
+   const pair=parent+'|'+child;
+   if(!asin(child)||!asin(parent)||seen.has(pair))throw Error('REPORT_ASIN_AMBIGUOUS');
+   seen.add(pair);parents.set(child,(parents.get(child)||0)+1);
    const r={parentAsin:parent,asin:child,sales:money(s?.orderedProductSales),units:n(s?.unitsOrdered),orders:n(s?.totalOrderItems),refunds:n(s?.unitsRefunded),sessions:n(t?.sessions),pageviews:n(t?.pageViews),buybox:n(t?.buyBoxPercentage??t?.featuredOfferPercentage)};
    if([r.sales,r.units,r.sessions].some(v=>v===null))throw Error('REPORT_METRIC_MISSING');
    items.push(r);
  }
- return {items,days:days.size,conflicts:0,granularity:'CHILD',source:'GET_SALES_AND_TRAFFIC_REPORT'};
+ const multiParent=[...parents.values()].filter(n=>n>1).length;
+ const sum=(arr,f)=>arr.reduce((v,x)=>v+f(x),0);
+ const daily=data.salesAndTrafficByDate.map(x=>({sales:money(x.salesByDate?.orderedProductSales),units:n(x.salesByDate?.unitsOrdered)}));
+ const totals={sales:sum(items,x=>x.sales),units:sum(items,x=>x.units),dailySales:daily.every(x=>x.sales!==null)?sum(daily,x=>x.sales):null,dailyUnits:daily.every(x=>x.units!==null)?sum(daily,x=>x.units):null};
+ const reconciled=totals.dailySales!==null&&totals.dailyUnits!==null&&Math.abs(totals.sales-totals.dailySales)<0.01&&totals.units===totals.dailyUnits;
+ if(multiParent&&!reconciled)throw Error('REPORT_MULTI_PARENT_TOTAL_MISMATCH');
+ return {items,days:days.size,conflicts:0,multiParent,totals,reconciled,granularity:'CHILD',source:'GET_SALES_AND_TRAFFIC_REPORT'};
 }
 export function selectJob(wanted,jobs,now){
  const by=new Map(jobs.map(x=>[x.data_from,x]));
