@@ -43,3 +43,12 @@ test('official CHILD data aggregates parent and retains child CVR without guesse
  assert.deepEqual(sixMonthKeys('2027-01-01'),['2026-12','2026-11','2026-10','2026-09','2026-08','2026-07']);
  assert.throws(()=>normalizeParentReport({status:'ready',success_at:'x',payload:{granularity:'CHILD',items:[two[0],two[0]]}}));
 });
+test('historical child under distinct parents: keep parent sales and avoid double-linked current metrics',async()=>{
+ const {normalizeParentReport,linkedChildren}=await import('./model.mjs');
+ const raw={parentAsin:'B000000009',asin:'B000000001',units:2,sales:2000,sessions:500};
+ const r={status:'ready',success_at:'x',payload:{granularity:'CHILD',reconciled:true,items:[raw,{...raw,parentAsin:'B000000008',sales:3000}]}};
+ const p=normalizeParentReport(r);const result=scoreReport({'2026-11':p},'2026-11');
+ assert.equal(result.T,5000);assert.equal(p.multiParent.size,1);
+ for(const parent of ['B000000009','B000000008']){const [c]=linkedChildren(p,parent,[{asin:raw.asin,sku:'X',available:10,adsValid:true,ads:{cost:8},ref:{cost_manager:true,landed_cost:5}}]);assert.equal(c.sku,'X');assert.equal(c.crossParent,true);assert.equal(c.available,null);assert.equal(c.adCost,null);assert.equal(c.cost,null);}
+ assert.throws(()=>normalizeParentReport({...r,payload:{...r.payload,reconciled:false}}));
+});
