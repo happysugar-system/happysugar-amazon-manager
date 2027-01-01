@@ -1,0 +1,21 @@
+name: Staff sales analysis regression
+on:
+  push:
+    paths: ['sales-analysis/**','sales-dashboard.html','.github/workflows/sales-analysis-ci.yml']
+  pull_request:
+    paths: ['sales-analysis/**','sales-dashboard.html','.github/workflows/sales-analysis-ci.yml']
+permissions:
+  contents: read
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test sales-analysis/model.test.mjs
+      - run: python3 sales-analysis/browser.test.py
+      - run: python3 sales-improvement-browser.test.py
+      - run: python3 review-form-browser.test.py
