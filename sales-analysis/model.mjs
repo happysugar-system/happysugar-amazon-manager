@@ -83,3 +83,31 @@ export function summarizeOrders(items,asin,sku){
   }
   return {days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),prices:[...prices].sort((a,b)=>b[0]-a[0]),excluded,pending};
 }
+// Parent relations come only from the CHILD report itself; never guess from SKU or title.
+export function normalizeParentReport(row){
+ if(row?.status!=='ready'||!row.success_at||row.payload?.granularity!=='CHILD'||!Array.isArray(row.payload.items))throw Error('parent report unavailable');
+ const ids=new Set(),rows=[],children=new Map(),skus=new Map(),rejected=[];
+ for(const x of row.payload.items){
+   if(!x||!/^([A-Z0-9]{10})$/.test(x.asin||'')||!/^([A-Z0-9]{10})$/.test(x.parentAsin||'')||ids.has(x.asin)||![x.sales,x.units,x.sessions].every(validNum))throw Error('ambiguous parent report');
+   ids.add(x.asin);
+   rows.push([x.parentAsin,x.asin,x.sessions,validNum(x.pageviews)?x.pageviews:0,x.units,x.sales,validNum(x.orders)?x.orders:0,validNum(x.refunds)?x.refunds:0,validNum(x.buybox)?x.buybox:0]);
+   const list=children.get(x.parentAsin)||[];list.push(x);children.set(x.parentAsin,list);
+ }
+ return {rows,children,skus,rejected,sourceCount:rows.length,parentMode:true};
+}
+// Use existing exact store+SKU+ASIN associations; ambiguous child SKU is not automatically joined.
+export function linkedChildren(group,asin,catalog){
+ const raw=group.children?.get(asin)||[{asin,sku:group.skus.get(asin)}];
+ return raw.map(child=>{
+   const candidates=catalog.filter(p=>p?.asin===child.asin&&(child.sku?child.sku===p.sku:true)&&!p.ambiguous);
+   const p=candidates.length===1?candidates[0]:null;
+   const known=n=>typeof n==='number'&&Number.isFinite(n);
+   return {...child,sku:p?.sku??child.sku??null,title:p?.catalog?.title??p?.sku??child.asin,ambiguous:candidates.length>1,
+     available:known(p?.available)?p.available:null,stockDays:known(p?.days)?p.days:null,
+     acos:p?.adsValid&&known(p.acos)?p.acos:null,adCost:p?.adsValid&&known(p.ads?.cost)?p.ads.cost:null,
+     profit:known(p?.profit)?p.profit:null,margin:known(p?.margin)?p.margin:null,period:p?.dates??null,
+     cost:p?.ref?.cost_manager&&known(p.ref.landed_cost)?p.ref.landed_cost:null,costDate:p?.ref?.cost_manager?p.ref.source_date??null:null,
+     linked:!!p,notes:p?.notes??[],refunds:validNum(child.refunds)?child.refunds:null};
+ });
+}
+export function sixMonthKeys(today){let k=today.slice(0,7);const out=[];for(let n=0;n<6;n++){k=previousMonth(k);out.push(k)}return out}

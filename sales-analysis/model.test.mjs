@@ -31,3 +31,15 @@ test('daily actual order prices are grouped in JST and never invent missing or c
  const d=summarizeOrders([a,{...a,unitPrice:1000,status:'PENDING',quantity:1},{...a,status:'CANCELLED'},{...a,unitPrice:null},{...a,sku:'OTHER'}],a.asin,a.sku);
  assert.equal(d.days[0].date,'2027-01-01');assert.equal(d.days[0].sales,2800);assert.equal(d.days[0].units,3);assert.equal(d.excluded,2);assert.equal(d.pending,1);assert.deepEqual(d.prices,[[1000,1],[900,2]]);
 });
+test('official CHILD data aggregates parent and retains child CVR without guessed relations',async()=>{
+ const {normalizeParentReport,linkedChildren,sixMonthKeys}=await import('./model.mjs');
+ const two=[{parentAsin:'B000000009',asin:'B000000001',units:2,sales:2000,sessions:500,refunds:1},{parentAsin:'B000000009',asin:'B000000002',units:10,sales:10000,sessions:500,refunds:null}];
+ const p=normalizeParentReport({status:'ready',success_at:'2027-01-01T00:00:00Z',payload:{granularity:'CHILD',items:two}});
+ const d=scoreReport({'2026-11':p},'2026-11');assert.equal(d.l.length,1);assert.equal(d.l[0].r,12000);assert.equal(d.l[0].ch.length,2);
+ const props={asin:'B000000001',sku:'X',available:4,adsValid:true,ads:{cost:150},acos:20,ref:{cost_manager:true,landed_cost:100,source_date:'2026-12-31'},dates:'2026-12-24〜2026-12-30'};
+ let linked=linkedChildren(p,'B000000009',[props,{...props,sku:'OTHER'},{asin:'B000000002',sku:'Y',available:0,ref:{landed_cost:300}}]);
+ assert.equal(linked[0].ambiguous,true);assert.equal(linked[0].available,null);assert.equal(linked[1].available,0);assert.equal(linked[1].cost,null);
+ linked=linkedChildren(p,'B000000009',[props]);assert.equal(linked[0].cost,100);assert.equal(linked[0].adCost,150);assert.equal(linked[0].available,4);assert.equal(linked[0].refunds,1);assert.equal(linked[1].refunds,null);
+ assert.deepEqual(sixMonthKeys('2027-01-01'),['2026-12','2026-11','2026-10','2026-09','2026-08','2026-07']);
+ assert.throws(()=>normalizeParentReport({status:'ready',success_at:'x',payload:{granularity:'CHILD',items:[two[0],two[0]]}}));
+});
