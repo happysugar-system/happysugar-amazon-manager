@@ -1,4 +1,4 @@
-import {calculate,average,LABELS} from './model.mjs';
+import {calculate,average,LABELS} from './model.mjs?v=20270102-audit1';
 import {demo} from './demo.mjs';
 const $=id=>document.getElementById(id);
 const yen=v=>new Intl.NumberFormat('ja-JP',{style:'currency',currency:'JPY',minimumFractionDigits:2,maximumFractionDigits:2}).format(v);

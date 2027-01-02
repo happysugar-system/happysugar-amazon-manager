@@ -48,7 +48,7 @@ export function calculate(input){
     let domestic=allocate(cents(o.domesticCny*rate,'国内送料'),weights);
     let option=allocate(cents(o.optionCny*rate,'オプション費'),weights);
     let orderAgency=allocate(cents(o.agencyYen,'購入代行手数料'),weights);
-    rows.forEach((r,i)=>lines.push({...r,componentSku:o.sku,rate,rateSource:usedFallback?'発送時':'発注時',costs:{goods:goods[i],domestic:domestic[i],option:option[i],orderAgency:orderAgency[i]}}));
+    rows.forEach((r,i)=>lines.push({...r,componentSku:o.sku,rate,rateSource:usedFallback?'発送時':'発注時',purchase:{unitCny:o.unitCny,orderQty:o.quantity,domesticCny:o.domesticCny,optionCny:o.optionCny},costs:{goods:goods[i],domestic:domestic[i],option:option[i],orderAgency:orderAgency[i]}}));
   }
   const byShip=buckets(shipments,x=>key(x.account,x.tracking));
   const byLines=buckets(lines,x=>key(x.account,x.tracking));
@@ -85,12 +85,12 @@ export function calculate(input){
           ordered.forEach((r,j)=>r.costs[cat]=rowShares[j]);
         });
       }
-      if(settlementAgency){const shares=allocate(settlementAgency,groups.map(g=>g.sales));groups.forEach((g,i)=>{const rr=g.rows;const ss=allocate(shares[i],rr.map(r=>r.quantity));rr.forEach((r,j)=>r.costs.orderAgency=add(r.costs.orderAgency,ss[j]));});}
+      const shipmentSales=sum(groups.map(g=>g.sales)),settlementShares=allocate(settlementAgency,groups.map(g=>g.sales));if(settlementAgency){groups.forEach((g,i)=>{const rr=g.rows;const ss=allocate(settlementShares[i],rr.map(r=>r.quantity));rr.forEach((r,j)=>r.costs.orderAgency=add(r.costs.orderAgency,ss[j]));});}
       for(const g of groups){
         let costs={};for(const cat of Object.keys(LABELS))costs[cat]=sum(g.rows.map(r=>r.costs[cat]||0));
         const total=sum(Object.values(costs));
         let components=g.parts.map(p=>{const rr=g.rows.filter(r=>r.componentSku===p.sku);let n=sum(rr.map(r=>r.quantity)),c=sum(rr.map(r=>sum(Object.values(r.costs))));return {sku:p.sku,packQty:p.pack,quantity:n,total:c/100,unitCost:c/100/n,packCost:c/100/g.sales}});
-        results.push({account:first.account,tracking:first.tracking,sku:g.sku,saleGroup:g.saleGroup,date:g.rows.map(r=>r.date).sort().at(-1),sales:g.sales,totalCents:total,total:total/100,saleCost:total/100/g.sales,costs:Object.fromEntries(Object.entries(costs).map(([c,v])=>[c,v/100])),components});
+        results.push({account:first.account,tracking:first.tracking,sku:g.sku,saleGroup:g.saleGroup,date:g.rows.map(r=>r.date).sort().at(-1),sales:g.sales,totalCents:total,total:total/100,saleCost:total/100/g.sales,costs:Object.fromEntries(Object.entries(costs).map(([c,v])=>[c,v/100])),components,purchaseLines:g.rows.map(r=>({lineId:r.id,orderId:r.orderId,componentSku:r.componentSku,quantity:r.quantity,packQty:r.packQty,rate:r.rate,rateSource:r.rateSource,...r.purchase,costs:Object.fromEntries(['goods','domestic','option','orderAgency'].map(k=>[k,r.costs[k]/100]))})),allocation:{basis:'sales_units',shipmentSales,productSales:g.sales,shipmentTotal:Object.fromEntries(Object.entries({...totals,rakumartAgency:settlementAgency}).map(([k,v])=>[k,v/100])),rakumartAgencyYen:settlementShares[groups.indexOf(g)]/100}});
       }
     }
     details.push({account:first.account,tracking:first.tracking,status:ready?'原価計算済み':'要確認',problems:[...new Set(problems)],lineCount:all.length,products:groups.length,notes:Array.isArray(doc?.notes)?doc.notes.map(String):[]});
