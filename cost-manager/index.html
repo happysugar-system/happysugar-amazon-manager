@@ -4,6 +4,26 @@
 :root{font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;color:#23313a;background:#f5f7f8;font-size:15px}*{box-sizing:border-box}body{margin:0}header{background:white;border-bottom:1px solid #dfe5e7}header>div,main{max-width:1050px;padding:20px;margin:auto}header>div{display:flex;gap:12px;align-items:center}h1{font-size:21px;margin:0}h2{font-size:17px;margin:0 0 14px}h3{font-size:15px}small,.muted{color:#52656c} .test{font-size:12px;background:#fff0d8;color:#80500c;border-radius:6px;padding:5px 8px}nav{display:flex;margin-bottom:18px;border-bottom:1px solid #d9e1e3;gap:20px}button,select,input{font:inherit}button{cursor:pointer;background:white;border:1px solid #c5d4d8;border-radius:8px;padding:9px 15px;color:#23313a}nav button{border:0;border-radius:0;background:none;padding:12px 5px;border-bottom:3px solid transparent}nav button[aria-selected=true]{font-weight:700;color:#166e62;border-color:#166e62}.primary{background:#166e62;color:white;border-color:#166e62}.panel{background:white;border:1px solid #dfe5e7;border-radius:12px;padding:20px;margin-bottom:15px}.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px}.filters input{flex:1;min-width:180px}select,input[type=text],input[type=date]{padding:10px;border:1px solid #c5d4d8;border-radius:8px;background:white;color:#23313a;max-width:100%}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:left;border-bottom:1px solid #e8edef;padding:12px 9px}th{font-size:12px;color:#52656c;font-weight:600;background:#f8fafb}td.num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}.ok{color:#166e62}.warn{color:#9a5b0a}.metrics{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 20px}.metric{background:#f3f7f7;border-radius:8px;flex:1;min-width:115px;padding:12px}.metric b{display:block;font-size:24px;margin-top:3px}.file{border:1px dashed #b2c5c8;border-radius:8px;padding:15px;display:grid;gap:10px;margin:12px 0}#error{color:#b03830;white-space:pre-wrap}dialog{width:min(600px,92vw);max-height:85vh;border:1px solid #dfe5e7;border-radius:12px;padding:22px}dialog::backdrop{background:#0005}.detailhead{display:flex;gap:12px;align-items:center;justify-content:space-between}.detailgrid{display:grid;grid-template-columns:1fr auto;gap:9px}.detailgrid span:nth-child(even){font-variant-numeric:tabular-nums;text-align:right}.item{border-top:1px solid #e1e7e8;padding:10px 0} [hidden]{display:none!important}@media(max-width:600px){header>div,main{padding:14px}.panel{padding:14px}h1{font-size:18px}td,th{padding:9px 7px}.filters input{min-width:100%}}
 #history th:first-child,#history td:first-child{white-space:normal;min-width:230px;max-width:390px;overflow-wrap:anywhere}#history td:first-child div{margin-bottom:4px;line-height:1.45}
 .product-title{font-weight:600}#history-detailbody{overflow-wrap:anywhere}#history-detailbody .detailgrid{margin:6px 0}
+ 
+#history .cost-row{cursor:pointer}#history .cost-row:focus-within,#history .cost-row:hover{background:#f3f8f7}
+#history .cost-title{display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;border:0;background:none;padding:0;color:#166e62;line-height:1.45;margin:0 0 6px;font-weight:600}
+#history .cost-title:focus-visible,#history .cost-open:focus-visible{outline:2px solid #166e62;outline-offset:3px}
+#history .cost-status{white-space:normal}#history .cost-open{white-space:nowrap;color:#166e62}
+#history-detailbody .cost-breakdown{background:#f2f8f6;padding:12px;border-radius:10px;margin:12px 0}
+#history-detailbody .cost-equation{font-size:17px;font-weight:700;color:#166e62;overflow-wrap:anywhere}
+#history-detailbody details{border:1px solid #dfe5e7;border-radius:8px;padding:12px;margin:12px 0}
+#history-detailbody summary{font-weight:600;color:#166e62;cursor:pointer}
+#history-detailbody .detailgrid{grid-template-columns:minmax(0,1fr) auto}
+@media(max-width:600px){
+ #history .scroll{overflow:visible}#history table,#history tbody{display:block;width:100%;white-space:normal}#history thead{display:none}
+ #history tbody tr.cost-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:12px 0;border-bottom:1px solid #dfe5e7;align-items:center}
+ #history tbody tr.cost-row td{padding:2px 0;border:0;min-width:0;max-width:none}
+ #history tbody tr.cost-row td:first-child{grid-column:1/-1;min-width:0;max-width:none;margin-bottom:5px}
+ #history td.cost-value{text-align:left;font-size:18px}#history td.cost-value::before{content:"現在の原価";display:block;font-size:11px;font-weight:400;color:#52656c}
+ #history td.cost-status{text-align:right;font-size:13px}
+ #history td.cost-action{grid-column:1/-1;text-align:right}#history .cost-open{padding:7px 12px;font-size:13px}
+ #history-detail{padding:15px;max-height:88vh}
+}
 </style></head><body><header><div><h1>原価管理</h1><a href="../portal.html" id="back">業務アプリに戻る</a></div></header>
 <main><section id="auth" class="panel"><p id="auth-status">ログインを確認中…</p><a href="../portal.html">業務アプリでログイン</a></section><div id="app" hidden>
 <div class="panel"><div class="filters"><button id="db-save" class="primary" disabled>計算結果を保存</button><select id="saved" aria-label="保存済み原価"><option value="">保存済み原価を開く</option></select><button id="db-load" disabled>開く</button></div><p id="db-status" class="muted" role="status">未確認の原価は売上アプリに反映されません。</p></div><nav aria-label="画面"><button id="tab-history" aria-selected="true">現在の原価</button><button id="tab-list" aria-selected="false">新規計算原価</button><button id="tab-docs" aria-selected="false">書類取り込み・確認</button></nav>
@@ -14,7 +34,7 @@
 <p id="history-summary" role="status" class="muted">現在の原価を確認中…</p>
 <div class="scroll"><table><thead><tr><th>商品名 / 店舗 / SKU / ASIN</th><th>現在の原価</th><th>確認状況</th><th></th></tr></thead><tbody id="history-rows"></tbody></table></div>
 <div class="filters" style="margin-top:14px"><button id="history-prev" disabled>前へ</button><span id="history-page" class="muted"></span><button id="history-next" disabled>次へ</button></div>
-<p class="muted">未確認の原価は自動で上書きしません。過去の金額や保存済みの計算内訳は「内訳」で確認できます。</p>
+<p class="muted">未確認の原価は自動で上書きしません。商品名や原価をタップすると、採用理由・計算内訳・原本を確認できます。</p>
 </section>
 <section id="list" class="panel" hidden>
 <h2>原価一覧</h2><p class="muted" id="period" hidden></p><div class="filters"><select id="account" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select><select id="range" aria-label="集計期間"><option value="90">直近90日</option><option value="all">全期間</option></select><input id="search" type="text" placeholder="SKU・追跡番号で検索" aria-label="検索"></div>
@@ -31,4 +51,4 @@
 </section>
 <dialog id="detail"><div class="detailhead"><h2>原価内訳</h2><button id="close">閉じる</button></div><div id="detailbody"></div></dialog>
 <dialog id="history-detail"><div class="detailhead"><h2>原価内訳</h2><button id="history-close">閉じる</button></div><div id="history-detailbody"></div></dialog>
-</div></main><script type="module" src="./live.mjs?v=20270102-loading1"></script></body></html>
+</div></main><script type="module" src="./live.mjs?v=20270102-detail1"></script></body></html>
