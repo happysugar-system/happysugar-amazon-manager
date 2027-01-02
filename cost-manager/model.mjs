@@ -89,7 +89,7 @@ export function calculate(input){
       for(const g of groups){
         let costs={};for(const cat of Object.keys(LABELS))costs[cat]=sum(g.rows.map(r=>r.costs[cat]||0));
         const total=sum(Object.values(costs));
-        let components=g.parts.map(p=>{const rr=g.rows.filter(r=>r.componentSku===p.sku);let n=sum(rr.map(r=>r.quantity)),c=sum(rr.map(r=>sum(Object.values(r.costs))));return {sku:p.sku,packQty:p.pack,quantity:n,total:c/100,unitCost:c/100/n,packCost:c/100/g.sales}});
+        let components=g.parts.map(p=>{const rr=g.rows.filter(r=>r.componentSku===p.sku);let n=sum(rr.map(r=>r.quantity)),c=sum(rr.map(r=>sum(Object.values(r.costs))));return {sku:p.sku,packQty:p.pack,quantity:n,total:c/100,unitCost:c/100/n,packCost:c/100/g.sales,costs:Object.fromEntries(Object.keys(LABELS).map(cat=>[cat,sum(rr.map(r=>r.costs[cat]||0))/100]))}});
         results.push({account:first.account,tracking:first.tracking,sku:g.sku,saleGroup:g.saleGroup,date:g.rows.map(r=>r.date).sort().at(-1),sales:g.sales,totalCents:total,total:total/100,saleCost:total/100/g.sales,costs:Object.fromEntries(Object.entries(costs).map(([c,v])=>[c,v/100])),components,purchaseLines:g.rows.map(r=>({lineId:r.id,orderId:r.orderId,componentSku:r.componentSku,quantity:r.quantity,packQty:r.packQty,rate:r.rate,rateSource:r.rateSource,...r.purchase,costs:Object.fromEntries(['goods','domestic','option','orderAgency'].map(k=>[k,r.costs[k]/100]))})),allocation:{basis:'sales_units',shipmentSales,productSales:g.sales,shipmentTotal:Object.fromEntries(Object.entries({...totals,rakumartAgency:settlementAgency}).map(([k,v])=>[k,v/100])),rakumartAgencyYen:settlementShares[groups.indexOf(g)]/100}});
       }
     }
