@@ -2,7 +2,7 @@ import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2
 import {receive,currentPacket,currentResults} from './ui.mjs?v=20261231-history1';
 import {demo} from './demo.mjs';
 import {installOriginals} from './originals-ui.mjs?v=20261231-dedup1';
-import {installHistory} from './history.mjs?v=20261231-productapproval1';
+import {installHistory} from './history.mjs?v=20270102-loading1';
 const db=createClient('https://osldblrpjmcpmxmucqwo.supabase.co','sb_publishable_1UN1XO7BwV7hjCBqGldGLA_JE7VC4Sb');
 const $=id=>document.getElementById(id);
 let user=null, busy=false;
@@ -47,6 +47,6 @@ $('db-load').onclick=async()=>{
 };
 db.auth.onAuthStateChange((event)=>{if(event==='SIGNED_OUT')safe()});
 history=installHistory({db,authorize});
-authorize().then(async ok=>{if(ok){await list();sync();history.refresh()}}).catch(e=>{safe();$('auth-status').textContent='ログイン確認に失敗しました。'});
+authorize().then(ok=>{if(ok){sync();history.refresh();list().catch(e=>status('保存済み原価一覧を取得できませんでした：'+e.message))}}).catch(e=>{safe();$('auth-status').textContent='ログイン確認に失敗しました。'});
 
 installOriginals({db,receive,authorize});
