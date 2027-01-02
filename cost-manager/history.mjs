@@ -137,6 +137,7 @@ export function installHistory({db,authorize}){
  }
  function originalFiles(parent,p){
   const originals=p.evidence?.originals||[],docs=p.evidence?.shipment_documents||[];
+  checkedSheetLinks(parent,p);
   parent.append(el('h3','原本書類を開く'),el('p','原本の保存形式（Excel・PDF）のまま開きます。Driveの閲覧権限が必要です。','muted'));
   if(!originals.length){parent.append(el('p','原本リンクが保存されていません。','warn'));return}
   const selected=new Set();
@@ -183,7 +184,7 @@ export function installHistory({db,authorize}){
    for(const x of ['輸入費用合計（購入代行別）',price(st),price(ot),price(ot==null||!r.sales?null:ot/r.sales)])table.append(el('strong',x));box.append(table);
    if(doc){if(doc.permitNumber)detailRow(box,'輸入許可番号',doc.permitNumber);if(doc.invoiceNumber)detailRow(box,'請求書番号',doc.invoiceNumber);for(const note of doc.notes||[])box.append(el('p',note,'muted'))}
    const other=co.filter(x=>x.tracking===r.tracking);
-   if(other.length){const list=el('details');list.append(el('summary','保存済み同梱明細 '+other.length+'行'));list.append(el('small','確認済みの同梱情報の一部。配送全体の全商品一覧・按分母数とは限りません。'));for(const x of other)detailRow(list,x.our_sku||x.asin||'商品',String(x.quantity??'不明')+'個 / 構成 '+String(x.pack_qty??'不明'));box.append(list)}
+   if(other.length){const list=el('details');list.append(el('summary','保存済み同梱明細 '+other.length+'行'));list.append(el('small','確認済みの同梱情報の一部。配送全体の全商品一覧・按分母数とは限りません。'));for(const x of other)detailRow(list,(x.components?.length?x.components.map(c=>c.sku).join(' + '):x.our_sku||x.asin||'商品'),String(x.quantity??'不明')+'個 / 構成 '+String(x.pack_qty??'不明'));box.append(list)}
    parent.append(box)
   }
  }
@@ -219,6 +220,41 @@ export function installHistory({db,authorize}){
    legacyLink(box,sourceId,1235439158,x.row,'単品原価（数量按分）の該当行');if(x.ship)legacyLink(box,sourceId,1827347986,x.ship[0],'出荷明細の該当行');if(x.order)legacyLink(box,sourceId,349711044,x.order[0],'発注明細の該当行');else for(const n of x.order_candidates||[])legacyLink(box,sourceId,349711044,n,'発注明細の候補行（未照合）');
    parent.append(box);
  }
+ function checkedSheetLinks(parent,p){
+  const e=p.evidence?.sheet_evidence;if(!e?.source_sheet_id)return;
+  const box=el('details');box.open=true;box.append(el('summary','取込済み発注・出荷明細（照合に使用）'));
+  if(e.period_start&&e.period_end)box.append(el('p','配送依頼日での集計期間：'+e.period_start+' ～ '+e.period_end,'muted'));
+  for(const x of e.rows||[]){box.append(el('h4',String(x.tracking||'')));for(const i of x.ship_rows||[])legacyLink(box,e.source_sheet_id,1827347986,i,'出荷明細 '+i+'行');for(const i of x.order_rows||[])legacyLink(box,e.source_sheet_id,349711044,i,'発注明細 '+i+'行')}
+  if(e.master_sheet_id&&e.master_row)legacyLink(box,e.master_sheet_id,1300157631,e.master_row,'商品マスターの構成数量');
+  if(e.note)box.append(el('p',e.note,'muted'));parent.append(box);
+ }
+ const recalcFees=['仕入価格','中国国内送料','オプション費','国際送料','関税','消費税','地方消費税','通関・立替手数料','その他','購入代行手数料'];
+ function recheckEvidence(parent,ship,p,sourceId){
+  const r=p.recalculation;if(!r)return;
+  const box=el('div',undefined,'cost-breakdown');box.append(el('h3','再計算・照合状況'));
+  if(r.period_start&&r.period_end)box.append(el('small','配送依頼日 '+r.period_start+' ～ '+r.period_end));
+  detailRow(box,'再計算済み配送',String(r.calculated_count??0)+' / '+String(r.shipment_count??0));
+  if(r.pending_count)detailRow(box,'輸入許可書 発行待ち',String(r.pending_count)+'配送');
+  if(r.blocked_count)detailRow(box,'構成数量・費用等の照合待ち',String(r.blocked_count)+'配送');
+  if(r.candidate!=null&&r.sales>0){detailRow(box,'再計算候補（未承認）',price(r.candidate));for(let i=0;i<recalcFees.length;i++)detailRow(box,recalcFees[i],r.fees_cents?.[i]==null?'未確認':price(r.fees_cents[i]/100/r.sales))}
+  box.append(el('p','確定されるまでは売上アプリへ反映しません。','warn'));parent.prepend(box);
+  const section=el('div');section.append(el('h3','配送別の再計算・確認結果'));
+  for(const v of r.shipments||[]){
+   const item=el('details',undefined,'shipment-card');item.append(el('summary',String(v.tracking||'追跡番号未確認')+' ／ '+(v.shipment_status==='発行待ち'?'発行待ち':v.total_cents!=null?'再計算済み・未承認':'照合待ち')));
+   detailRow(item,'配送依頼日',String(v.request_date||'未確認'));
+   if(v.permit_date)detailRow(item,'輸入許可日',v.permit_date);
+   if(v.quantity!=null)detailRow(item,'対象商品の確認済み販売単位数',String(v.quantity));
+   if(v.shipment_sales!=null)detailRow(item,'配送全体の按分母数',String(v.shipment_sales));
+   if(v.shipment_total_cents){item.append(el('h4','配送全体の費用'));for(let i=0;i<7;i++)detailRow(item,recalcFees[i+3],price(v.shipment_total_cents[i]/100));item.append(el('small',String(v.fee_kind||'未確認')))}
+   if(v.total_cents!=null&&v.quantity>0){item.append(el('h4','対象商品への按分額（未承認）'));for(let i=0;i<10;i++)detailRow(item,recalcFees[i],price(v.cost_cents[i]/100));detailRow(item,'1販売単位の再計算候補',price(v.unit_cost))}
+   for(const f of new Set([...(v.reasons||[]),...(v.shipment_flags||[])]))item.append(el('p',f,'warn'));
+   for(const i of v.ship_rows||v.row_ids||[])legacyLink(item,sourceId,1827347986,i,'出荷明細 '+i+'行');
+   for(const i of v.order_row_ids||[])legacyLink(item,sourceId,349711044,i,'発注明細 '+i+'行');
+   for(const f of v.originals||[])fileLink(item,f,(f.kind==='permit'?'輸入許可書':'請求書・代行手数料')+'：'+(f.name||'原本PDF'));
+   section.append(item)
+  }
+  ship.prepend(section);
+ }
  async function legacyEvidence(r,b,evidence,tabs,d,token){
    const block=el('div',undefined,'cost-breakdown');block.append(el('p','サブマスターの内訳を読み込み中…','muted'));evidence.prepend(block);
    try{
@@ -244,7 +280,7 @@ export function installHistory({db,authorize}){
      const lines=p.lines||[];for(const x of lines.filter(x=>x.recent))legacyRow(ship,x,sourceId);
      const old=lines.filter(x=>!x.recent);if(old.length){const past=el('details');past.append(el('summary','過去の出荷明細 '+old.length+'行'));old.forEach(x=>legacyRow(past,x,sourceId));ship.append(past)}
      if(p.unmatched_ship?.length){const mismatch=el('details');mismatch.append(el('summary','旧単品原価に未対応の出荷 '+p.unmatched_ship.length+'行'));for(const [i,s] of p.unmatched_ship){detailRow(mismatch,String(s[1])+' / '+String(s[3]),String(s[7])+'個');legacyLink(mismatch,sourceId,1827347986,i,'出荷明細の該当行')}ship.append(mismatch)}
-     tabs.shipment.prepend(ship);
+     recheckEvidence(block,ship,p,sourceId);tabs.shipment.prepend(ship);
      const source=el('div');source.append(el('h3','スプシの取込済み明細'),el('p','過去の原本Excel・PDFとは区別しています。','muted'));
      for(const x of lines.filter(x=>x.recent)){legacyLink(source,sourceId,1235439158,x.row,'単品原価 / '+x.u[21]);if(x.ship)legacyLink(source,sourceId,1827347986,x.ship[0],'出荷明細 / '+x.u[21]);if(x.order)legacyLink(source,sourceId,349711044,x.order[0],'発注明細 / '+x.u[2])}
      tabs.original.prepend(source);
@@ -259,7 +295,7 @@ export function installHistory({db,authorize}){
     const {data:p,error:pe}=await db.from('hs_cost_product_approval_current').select('account_code,sku,asin,our_sku,coverage_start,coverage_end,source_date,landed_cost,sales,details,evidence,approved_at').eq('account_code',r.account).eq('sku',r.sku).eq('asin',r.asin).maybeSingle();if(pe)throw Error('商品別の確定履歴を取得できません');
     if(p){const rs=validateProductApproval(p,{...c.row,account_code:r.account});
      if(token!==epoch||!d.open||!b.contains(evidence))return;
-     evidence.replaceChildren(el('h3','原本照合済み・確定原価の内訳'),el('p',p.coverage_start+' ～ '+p.coverage_end+'（対象入荷販売単位 '+p.sales+'個・セット）','muted'));calculation(evidence,rs,c.row.landed_cost);tabs.shipment.replaceChildren();shipmentDetails(tabs.shipment,rs,p);tabs.original.replaceChildren();originalFiles(tabs.original,p);
+     evidence.replaceChildren(el('h3','原本照合済み・確定原価の内訳'),el('p',(p.evidence?.sheet_evidence?'配送依頼日 '+p.evidence.sheet_evidence.period_start+' ～ '+p.evidence.sheet_evidence.period_end:p.coverage_start+' ～ '+p.coverage_end)+'（対象入荷販売単位 '+p.sales+'個・セット）','muted'));calculation(evidence,rs,c.row.landed_cost);tabs.shipment.replaceChildren();shipmentDetails(tabs.shipment,rs,p);tabs.original.replaceChildren();originalFiles(tabs.original,p);
      const pending=p.evidence?.pending_deliveries||[];if(pending.length)evidence.append(el('p','発行待ち '+pending.length+'配送は今回の原価に含めていません。','warn'));
      return;
     }
