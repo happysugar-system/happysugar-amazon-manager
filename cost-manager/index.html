@@ -33,17 +33,47 @@
 .cost-allocation-grid>*:nth-child(4n+1){text-align:left}
 .cost-allocation-grid>strong{background:#f2f8f6}
 @media(max-width:600px){.cost-detail-tabs button{font-size:12px}.cost-allocation-grid{font-size:11px}.cost-allocation-grid>*{padding:6px 2px}}
+
+/* Product browse is the landing view; administrative tools stay separate. */
+#history{padding:10px 14px}#history .product-search input{width:100%;padding:13px 12px;font-size:16px;margin-bottom:9px}
+#history .history-filters{gap:6px;flex-wrap:wrap;margin:0 0 9px;font-size:12px}
+.history-filters label{display:flex;align-items:center;gap:4px}.history-filters input[type=checkbox]{min-width:0!important;flex:none;width:17px;height:17px}.history-filters button,.history-filters select{padding:7px 8px;font-size:12px}
+#history-summary{font-size:12px;margin:4px 0 10px}
+#history .scroll{overflow:visible}#history table,#history tbody{display:block;width:100%;white-space:normal}#history thead{display:none}
+#history tr.cost-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:8px;border-bottom:1px solid #dfe5e7;padding:12px 0}
+#history tr.cost-row td{border:none;padding:0!important;min-width:0!important;max-width:none!important}
+#history .product-info,.product-info{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.product-photo{width:72px;height:72px;flex:0 0 72px;background:#f4f6f6;border:1px solid #e6e9e9;border-radius:9px;display:grid;place-items:center;overflow:hidden}
+.product-photo img{width:100%;height:100%;object-fit:contain;background:#fff}.product-photo small{font-size:10px;color:#65767b}
+.product-meta{min-width:0;flex:1}.product-meta small{display:block;overflow-wrap:anywhere;font-size:11px;line-height:1.55}
+#history .cost-title{font-size:14px;color:#23313a;line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#history .cost-value{font-size:19px;font-weight:750;color:#166e62;text-align:right;white-space:nowrap}
+#history .cost-value::before{content:"販売原価";display:block;font-size:10px;font-weight:500;color:#52656c}
+#history .cost-status{font-size:11px;white-space:normal}.cost-open{font-size:12px}
+#history-detailbody .product-meta h3{margin:0 0 6px;font-size:15px;line-height:1.5}
+#history-detailbody .cost-hero{font-size:29px;font-weight:750;color:#166e62;margin:12px 0 0}
+#history-detailbody .cost-breakdown{background:#fff;padding:0;border-radius:0}.cost-component{border:1px solid #dfe5e7;border-radius:10px;padding:12px;margin:12px 0}.cost-component h3{margin:0 0 8px}
+.cost-fees{background:#f4f7f7;padding:10px;border-radius:8px;margin:8px 0}.cost-fees h4{margin:0 0 8px;font-size:13px}
+#history-detailbody .cost-equation{background:#eaf6f1;padding:13px;border-radius:8px;font-size:19px}
+#history-detailbody .cost-deep>summary{padding:8px 4px;font-size:14px}#history-detailbody .shipment-card{margin:10px 0;padding:9px}.cost-deep{background:#fcfcfc}
+@media(max-width:600px){
+ #history{padding:9px 12px}#history tbody tr.cost-row{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+ #history tr.cost-row td:first-child{grid-column:1/-1;margin-bottom:1px}
+ #history tr.cost-row td.cost-value{grid-column:1;text-align:left}#history tr.cost-row td.cost-status{grid-column:2;text-align:right}#history tr.cost-row td.cost-action{grid-column:3;text-align:right}
+ #history .cost-open{padding:6px 9px;font-size:12px}.product-photo{width:66px;height:66px;flex-basis:66px}
+ #history .cost-title{font-size:13px}
+}
 </style></head><body><header><div><h1>原価管理</h1><a href="../portal.html" id="back">業務アプリに戻る</a></div></header>
 <main><section id="auth" class="panel"><p id="auth-status">ログインを確認中…</p><a href="../portal.html">業務アプリでログイン</a></section><div id="app" hidden>
-<div class="panel"><div class="filters"><button id="db-save" class="primary" disabled>計算結果を保存</button><select id="saved" aria-label="保存済み原価"><option value="">保存済み原価を開く</option></select><button id="db-load" disabled>開く</button></div><p id="db-status" class="muted" role="status">未確認の原価は売上アプリに反映されません。</p></div><nav aria-label="画面"><button id="tab-history" aria-selected="true">現在の原価</button><button id="tab-list" aria-selected="false">新規計算原価</button><button id="tab-docs" aria-selected="false">書類取り込み・確認</button></nav>
+<div id="management-tools" hidden><nav aria-label="管理機能"><button id="tab-history" aria-selected="true">商品一覧に戻る</button><button id="tab-list" aria-selected="false">新規計算原価</button><button id="tab-docs" aria-selected="false">書類取り込み・確認</button></nav><div class="panel"><div class="filters"><button id="db-save" class="primary" disabled>計算結果を保存</button><select id="saved" aria-label="保存済み原価"><option value="">保存済み原価を開く</option></select><button id="db-load" disabled>開く</button></div><p id="db-status" class="muted" role="status">未確認の原価は売上アプリに反映されません。</p></div></div>
 <p id="error" role="alert" hidden></p>
 <section id="history" class="panel">
-<h2>現在の原価</h2><p class="muted">原価の参照値は1つだけ表示します。未検証の金額は暫定です。</p>
-<div class="filters"><select id="history-account" aria-label="原価の店舗"><option value="">全店舗</option><option value="HAPPYSUGAR">HAPPYSUGAR</option><option value="AKAAKA">Akaaka</option><option value="SUNNYGLOW">SunnyGlow</option></select><input id="history-search" type="text" placeholder="商品名・SKU・ASINで検索" aria-label="原価検索"><label><input id="history-diff" type="checkbox"> 原価差の照合待ちのみ</label><button id="history-refresh">更新</button></div>
+<div class="product-search"><input id="history-search" type="text" placeholder="商品名・ASIN・SKUで検索" aria-label="商品検索"></div>
+<div class="filters history-filters"><select id="history-account" aria-label="原価の店舗"><option value="">全店舗</option><option value="HAPPYSUGAR">HAPPYSUGAR</option><option value="AKAAKA">Akaaka</option><option value="SUNNYGLOW">SunnyGlow</option></select><label><input id="history-diff" type="checkbox"> 照合待ちのみ</label><button id="history-refresh">更新</button><button id="manage-toggle">管理</button></div>
 <p id="history-summary" role="status" class="muted">現在の原価を確認中…</p>
 <div class="scroll"><table><thead><tr><th>商品名 / 店舗 / SKU / ASIN</th><th>現在の原価</th><th>確認状況</th><th></th></tr></thead><tbody id="history-rows"></tbody></table></div>
 <div class="filters" style="margin-top:14px"><button id="history-prev" disabled>前へ</button><span id="history-page" class="muted"></span><button id="history-next" disabled>次へ</button></div>
-<p class="muted">未確認の原価は自動で上書きしません。商品名や原価をタップすると、採用理由・計算内訳・原本を確認できます。</p>
+
 </section>
 <section id="list" class="panel" hidden>
 <h2>原価一覧</h2><p class="muted" id="period" hidden></p><div class="filters"><select id="account" aria-label="店舗"><option value="">全店舗</option><option>HAPPYSUGAR</option><option>Akaaka</option><option>SunnyGlow</option></select><select id="range" aria-label="集計期間"><option value="90">直近90日</option><option value="all">全期間</option></select><input id="search" type="text" placeholder="SKU・追跡番号で検索" aria-label="検索"></div>
@@ -60,4 +90,4 @@
 </section>
 <dialog id="detail"><div class="detailhead"><h2>原価内訳</h2><button id="close">閉じる</button></div><div id="detailbody"></div></dialog>
 <dialog id="history-detail"><div class="detailhead"><h2>原価内訳</h2><button id="history-close">閉じる</button></div><div id="history-detailbody"></div></dialog>
-</div></main><script type="module" src="./live.mjs?v=20270102-audit1"></script></body></html>
+</div></main><script type="module" src="./live.mjs?v=20270102-simple1"></script></body></html>
