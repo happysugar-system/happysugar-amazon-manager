@@ -24,6 +24,15 @@
  #history td.cost-action{grid-column:1/-1;text-align:right}#history .cost-open{padding:7px 12px;font-size:13px}
  #history-detail{padding:15px;max-height:88vh}
 }
+ 
+.cost-detail-tabs{display:flex;gap:4px;border-bottom:1px solid #dfe5e7;margin:14px 0}
+.cost-detail-tabs button{flex:1;min-width:0;white-space:normal;padding:10px 4px;border:0;border-radius:0;border-bottom:3px solid transparent;font-size:14px}
+.cost-detail-tabs button[aria-selected=true]{font-weight:700;color:#166e62;border-color:#166e62}
+.cost-allocation-grid{display:grid;grid-template-columns:minmax(0,1.2fr) repeat(3,minmax(0,1fr));gap:1px;background:#e1e7e8;margin:10px 0;font-size:12px}
+.cost-allocation-grid>*{background:#fff;padding:7px 4px;overflow-wrap:anywhere;text-align:right}
+.cost-allocation-grid>*:nth-child(4n+1){text-align:left}
+.cost-allocation-grid>strong{background:#f2f8f6}
+@media(max-width:600px){.cost-detail-tabs button{font-size:12px}.cost-allocation-grid{font-size:11px}.cost-allocation-grid>*{padding:6px 2px}}
 </style></head><body><header><div><h1>原価管理</h1><a href="../portal.html" id="back">業務アプリに戻る</a></div></header>
 <main><section id="auth" class="panel"><p id="auth-status">ログインを確認中…</p><a href="../portal.html">業務アプリでログイン</a></section><div id="app" hidden>
 <div class="panel"><div class="filters"><button id="db-save" class="primary" disabled>計算結果を保存</button><select id="saved" aria-label="保存済み原価"><option value="">保存済み原価を開く</option></select><button id="db-load" disabled>開く</button></div><p id="db-status" class="muted" role="status">未確認の原価は売上アプリに反映されません。</p></div><nav aria-label="画面"><button id="tab-history" aria-selected="true">現在の原価</button><button id="tab-list" aria-selected="false">新規計算原価</button><button id="tab-docs" aria-selected="false">書類取り込み・確認</button></nav>
@@ -51,4 +60,4 @@
 </section>
 <dialog id="detail"><div class="detailhead"><h2>原価内訳</h2><button id="close">閉じる</button></div><div id="detailbody"></div></dialog>
 <dialog id="history-detail"><div class="detailhead"><h2>原価内訳</h2><button id="history-close">閉じる</button></div><div id="history-detailbody"></div></dialog>
-</div></main><script type="module" src="./live.mjs?v=20270102-detail1"></script></body></html>
+</div></main><script type="module" src="./live.mjs?v=20270102-audit1"></script></body></html>
